@@ -34,7 +34,7 @@ static uint8_t clampSong(uint8_t s) {
 
 void begin() {
     if (!s_prefs.begin(NVS_NAMESPACE, false)) {
-        Serial.println("[Settings] Loi mo NVS namespace 'piano'");
+        Serial.println("[Settings] Failed to open NVS namespace 'piano'");
         return;
     }
 
@@ -49,7 +49,7 @@ void begin() {
 
         saveNow();
         s_prefs.putUChar("ver", NVS_SCHEMA_VER);
-        Serial.println("[Settings] Khoi tao gia tri mac dinh trong NVS");
+        Serial.println("[Settings] Initialized default values in NVS");
     } else {
         uint8_t vol = clampv<uint8_t>(s_prefs.getUChar("vol", VOL_DEFAULT), VOL_MIN, VOL_MAX);
         uint8_t ledb = clampv<uint8_t>(s_prefs.getUChar("ledb", LED_BRI_DEFAULT), LED_BRI_MIN, LED_BRI_MAX);
