@@ -701,6 +701,8 @@ void NetOtaManager::taskLoop() {
                         configTzTime("ICT-7", "pool.ntp.org", "time.nist.gov");
                         s_ntpStarted = true;
                     }
+                }
+                if (s_mqttClient == NULL) {
                     startMqttClient();
                 }
 
