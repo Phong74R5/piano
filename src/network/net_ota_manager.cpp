@@ -145,7 +145,7 @@ static void handleMqttPayload(const char* payload) {
     if (!payload || payload[0] == '\0') {
         return;
     }
-    Serial.printf("[MQTT] Nhan lenh: %s\n", payload);
+    Serial.printf("[MQTT] Command received: %s\n", payload);
 
     // Hỗ trợ gửi trực tiếp URL ("http://...") tới topic all/ota
     if (strncmp(payload, "http://", 7) == 0 || strncmp(payload, "https://", 8) == 0) {
@@ -190,7 +190,7 @@ static void handleMqttPayload(const char* payload) {
             Settings::requestSave();
         }
     } else if (strcmp(cmd, "reboot") == 0) {
-        Serial.println("[MQTT] Nhan lenh khoi dong lai");
+        Serial.println("[MQTT] Reboot command received");
         Power.setAmpEnabled(false);
         vTaskDelay(pdMS_TO_TICKS(150));
         ESP.restart();
@@ -211,14 +211,14 @@ static void mqttEventHandler(void* handlerArgs, esp_event_base_t base, int32_t e
 
         esp_mqtt_client_subscribe(event->client, s_topicCmd, 1);
         esp_mqtt_client_subscribe(event->client, s_topicOtaAll, 1);
-        Serial.printf("[MQTT] Da ket noi! Subscribed: %s & %s\n", s_topicCmd, s_topicOtaAll);
+        Serial.printf("[MQTT] Connected; subscribed: %s & %s\n", s_topicCmd, s_topicOtaAll);
         break;
     }
     case MQTT_EVENT_DISCONNECTED: {
         portENTER_CRITICAL(&s_mux);
         s_mqttConnected = false;
         portEXIT_CRITICAL(&s_mux);
-        Serial.println("[MQTT] Mat ket noi broker");
+        Serial.println("[MQTT] Broker disconnected");
         break;
     }
     case MQTT_EVENT_DATA: {
@@ -468,7 +468,7 @@ void NetOtaManager::startMqttClient() {
     if (s_mqttClient != NULL) {
         esp_mqtt_client_register_event(s_mqttClient, MQTT_EVENT_ANY, mqttEventHandler, NULL);
         esp_mqtt_client_start(s_mqttClient);
-        Serial.printf("[MQTT] Dang ket noi toi %s...\n", s_mqttUri);
+        Serial.printf("[MQTT] Connecting to %s...\n", s_mqttUri);
     }
 }
 
@@ -491,17 +491,23 @@ void NetOtaManager::publishTelemetry() {
     RtcDateTime dt;
     Rtc.getNow(dt);
 
+    char tempJson[20];
+    if (Rtc.temperatureValid()) {
+        snprintf(tempJson, sizeof(tempJson), "%.2f", Rtc.temperatureC());
+    } else {
+        snprintf(tempJson, sizeof(tempJson), "null");
+    }
     char json[256];
     snprintf(json, sizeof(json),
              "{\"online\":true,\"fw\":\"%s\",\"part\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,"
              "\"bat_v\":%.2f,\"bat_pct\":%u,\"adapter\":%s,\"mode\":%u,\"vol\":%u,"
-             "\"rtc\":\"%04u-%02u-%02u %02u:%02u:%02u\",\"temp_c\":%.2f}",
+             "\"rtc\":\"%04u-%02u-%02u %02u:%02u:%02u\",\"temp_c\":%s}",
              FW_VERSION_STR, s_partLabel, s_ipStr, (int)s_rssi,
              pwr.batteryV, (unsigned)pwr.percent, pwr.onAdapter ? "true" : "false",
              (unsigned)Settings::mode(), (unsigned)Settings::volume(),
              (unsigned)dt.year, (unsigned)dt.month, (unsigned)dt.day,
              (unsigned)dt.hour, (unsigned)dt.minute, (unsigned)dt.second,
-             Rtc.temperatureC());
+             tempJson);
 
     esp_mqtt_client_publish(s_mqttClient, s_topicStatus, json, 0, 0, 1);
 }
@@ -520,26 +526,26 @@ void NetOtaManager::publishOtaProgress(const char* state, uint8_t pct, const cha
 void NetOtaManager::performOta(const char* url) {
     PowerStatus pwr = Power.status();
     if (!pwr.onAdapter && pwr.batteryPresent && pwr.percent < OTA_MIN_BAT_PCT) {
-        Serial.printf("[OTA] Tu choi OTA: Pin yeu (%u%% < %u%%)\n",
+        Serial.printf("[OTA] Update rejected: low battery (%u%% < %u%%)\n",
                       (unsigned)pwr.percent, (unsigned)OTA_MIN_BAT_PCT);
         portENTER_CRITICAL(&s_mux);
-        copyStr(s_otaMessage, sizeof(s_otaMessage), "Pin yeu (<20%), cam sac!");
+        copyStr(s_otaMessage, sizeof(s_otaMessage), "Low battery (<20%); connect power");
         portEXIT_CRITICAL(&s_mux);
         publishOtaProgress("error", 0, "low_battery");
         return;
     }
 
     if (WiFi.status() != WL_CONNECTED) {
-        Serial.println("[OTA] Loi: Chua ket noi WiFi");
+        Serial.println("[OTA] Error: WiFi disconnected");
         publishOtaProgress("error", 0, "wifi_disconnected");
         return;
     }
 
-    Serial.printf("[OTA] Bat dau tai firmware: %s\n", url);
+    Serial.printf("[OTA] Downloading firmware: %s\n", url);
     portENTER_CRITICAL(&s_mux);
     s_otaUpdating = true;
     s_otaProgress = 0;
-    copyStr(s_otaMessage, sizeof(s_otaMessage), "Dang tai firmware...");
+    copyStr(s_otaMessage, sizeof(s_otaMessage), "Downloading firmware...");
     portEXIT_CRITICAL(&s_mux);
     s_lastReportedOtaDecile = 0;
     publishOtaProgress("downloading", 0, "started");
@@ -558,7 +564,7 @@ void NetOtaManager::performOta(const char* url) {
         uint8_t decile = (uint8_t)(pct / 10U);
         if (decile != s_lastReportedOtaDecile) {
             s_lastReportedOtaDecile = decile;
-            Serial.printf("[OTA] Tien do: %u%%\n", (unsigned)pct);
+            Serial.printf("[OTA] Progress: %u%%\n", (unsigned)pct);
         }
     });
 
@@ -569,15 +575,15 @@ void NetOtaManager::performOta(const char* url) {
     if (ret == HTTP_UPDATE_OK) {
         portENTER_CRITICAL(&s_mux);
         s_otaProgress = 100;
-        copyStr(s_otaMessage, sizeof(s_otaMessage), "Thanh cong! Khoi dong lai...");
+        copyStr(s_otaMessage, sizeof(s_otaMessage), "Update complete; restarting...");
         portEXIT_CRITICAL(&s_mux);
         publishOtaProgress("rebooting", 100, "ok");
-        Serial.println("[OTA] Cap nhat thanh cong -> Khoi dong lai ESP32-S3");
+        Serial.println("[OTA] Update complete; restarting ESP32-S3");
         vTaskDelay(pdMS_TO_TICKS(500));
         ESP.restart();
     } else {
         String err = httpUpdate.getLastErrorString();
-        Serial.printf("[OTA] That bai (%d): %s\n", (int)httpUpdate.getLastError(), err.c_str());
+        Serial.printf("[OTA] Update failed (%d): %s\n", (int)httpUpdate.getLastError(), err.c_str());
         portENTER_CRITICAL(&s_mux);
         s_otaUpdating = false;
         copyStr(s_otaMessage, sizeof(s_otaMessage), err.c_str());
@@ -624,7 +630,7 @@ void NetOtaManager::taskLoop() {
                 s_ntpStarted = false;
                 copyStr(s_ipStr, sizeof(s_ipStr), "0.0.0.0");
                 portEXIT_CRITICAL(&s_mux);
-                Serial.println("[NetOTA] Da tat WiFi/MQTT (Che do Standby)");
+                Serial.println("[NetOTA] WiFi/MQTT disabled (standby)");
             } else {
                 s_lastWifiAttemptMs = 0;
             }
@@ -650,7 +656,7 @@ void NetOtaManager::taskLoop() {
                     WiFi.mode(WIFI_STA);
                     WiFi.setSleep(true); // Modem sleep giúp giảm dòng tiêu thụ khi dùng Pin 3S
                     WiFi.begin(ssid, pass);
-                    Serial.printf("[NetOTA] Dang ket noi WiFi '%s'...\n", ssid);
+                    Serial.printf("[NetOTA] Connecting to WiFi '%s'...\n", ssid);
                 }
             } else {
                 IPAddress ip = WiFi.localIP();
@@ -677,7 +683,7 @@ void NetOtaManager::taskLoop() {
                     startMqttClient();
                 }
 
-                // Tự đồng bộ giờ NTP xuống IC phần cứng DS3231MZ một lần khi có mạng
+                // Tự đồng bộ giờ NTP xuống RTC phần cứng một lần khi có mạng
                 if (s_ntpStarted && !s_ntpSynced && sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
                     time_t nowEpoch = time(NULL);
                     if (nowEpoch > 1700000000L) {
@@ -696,7 +702,8 @@ void NetOtaManager::taskLoop() {
                         portENTER_CRITICAL(&s_mux);
                         s_ntpSynced = true;
                         portEXIT_CRITICAL(&s_mux);
-                        Serial.printf("[NetOTA] Da dong bo NTP -> DS3231: %04u-%02u-%02u %02u:%02u:%02u\n",
+                        Serial.printf("[NetOTA] NTP synchronized to %s: %04u-%02u-%02u %02u:%02u:%02u\n",
+                                      RTC_USE_DS1307 ? "DS1307" : "DS3231MZ",
                                       (unsigned)dt.year, (unsigned)dt.month, (unsigned)dt.day,
                                       (unsigned)dt.hour, (unsigned)dt.minute, (unsigned)dt.second);
                     }

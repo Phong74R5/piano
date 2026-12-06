@@ -22,12 +22,14 @@ public:
 
     bool isHardwarePresent() const;
     float temperatureC() const;
+    bool temperatureRaw(uint8_t& msb, uint8_t& lsb) const;
+    bool temperatureValid() const;
 
 private:
     bool probeHardware();
     bool readHwDateTime(RtcDateTime& out, bool& osfFlag);
     bool writeHwDateTime(const RtcDateTime& dt);
-    bool readHwTemp(float& outC);
+    bool readHwTemp(float& outC, uint8_t& msb, uint8_t& lsb);
     void applyToSystemClock(const RtcDateTime& dt);
 };
 

@@ -20,6 +20,9 @@ static portMUX_TYPE s_stateMux = portMUX_INITIALIZER_UNLOCKED;
 
 static bool s_hwPresent = false;
 static float s_tempC = 0.0f;
+static uint8_t s_tempMsb = 0;
+static uint8_t s_tempLsb = 0;
+static bool s_tempValid = false;
 static uint32_t s_lastSyncMs = 0;
 static uint32_t s_lastTempMs = 0;
 
@@ -143,7 +146,13 @@ bool RtcManager::readHwDateTime(RtcDateTime& out, bool& osfFlag) {
     out.month     = clampv<uint8_t>(bcd2bin(rawMon & 0x1FU), 1, 12);
     out.year      = (uint16_t)(2000U + bcd2bin(rawYr));
 
-    // Đọc thanh ghi trạng thái 0x0F để kiểm tra cờ OSF (bit 7)
+    if (RTC_USE_DS1307) {
+        // DS1307: bit CH trong thanh ghi giây báo bộ dao động đang dừng.
+        osfFlag = ((rawSec & 0x80U) != 0);
+        return true;
+    }
+
+    // DS3231M: đọc thanh ghi trạng thái 0x0F để kiểm tra cờ OSF (bit 7)
     osfFlag = false;
     Wire.beginTransmission(RTC_I2C_ADDR);
     Wire.write((uint8_t)0x0F);
@@ -173,6 +182,12 @@ bool RtcManager::writeHwDateTime(const RtcDateTime& dt) {
         return false;
     }
 
+    if (RTC_USE_DS1307) {
+        // DS1307 không có thanh ghi điều khiển/trạng thái ở 0x0E/0x0F;
+        // các địa chỉ này là RAM. Ghi giây ở trên đã xóa bit CH.
+        return true;
+    }
+
     // Đảm bảo bộ dao động chạy khi dùng pin VBAT (EOSC = 0 ở thanh ghi 0x0E)
     Wire.beginTransmission(RTC_I2C_ADDR);
     Wire.write((uint8_t)0x0E);
@@ -199,7 +214,7 @@ bool RtcManager::writeHwDateTime(const RtcDateTime& dt) {
     return true;
 }
 
-bool RtcManager::readHwTemp(float& outC) {
+bool RtcManager::readHwTemp(float& outC, uint8_t& msb, uint8_t& lsb) {
     Wire.beginTransmission(RTC_I2C_ADDR);
     Wire.write((uint8_t)0x11);
     if (Wire.endTransmission(false) != 0) {
@@ -208,9 +223,9 @@ bool RtcManager::readHwTemp(float& outC) {
     if (Wire.requestFrom((int)RTC_I2C_ADDR, 2) != 2) {
         return false;
     }
-    int8_t msb = (int8_t)Wire.read();
-    uint8_t lsb = Wire.read();
-    outC = (float)msb + ((float)(lsb >> 6) * 0.25f);
+    msb = (uint8_t)Wire.read();
+    lsb = (uint8_t)Wire.read();
+    outC = (float)(int8_t)msb + ((float)(lsb >> 6) * 0.25f);
     return true;
 }
 
@@ -246,6 +261,9 @@ bool RtcManager::begin() {
 
     bool present = false;
     float initTemp = 0.0f;
+    uint8_t initTempMsb = 0;
+    uint8_t initTempLsb = 0;
+    bool initTempValid = false;
     RtcDateTime initDt = parseCompileDateTime();
 
     if (lockI2c(100)) {
@@ -258,9 +276,12 @@ bool RtcManager::begin() {
             } else {
                 // Pin mới lắp hoặc cờ OSF bật -> tự khởi tạo bằng giờ biên dịch
                 writeHwDateTime(initDt);
-                Serial.println("[RTC] DS3231 OSF=1 -> Khoi tao theo thoi gian bien dich");
+                Serial.printf("[RTC] %s time invalid; initializing from build time\n",
+                              RTC_USE_DS1307 ? "DS1307" : "DS3231MZ");
             }
-            readHwTemp(initTemp);
+            if (!RTC_USE_DS1307) {
+                initTempValid = readHwTemp(initTemp, initTempMsb, initTempLsb);
+            }
         }
         unlockI2c();
     }
@@ -271,18 +292,35 @@ bool RtcManager::begin() {
     portENTER_CRITICAL(&s_stateMux);
     s_hwPresent = present;
     s_tempC = initTemp;
+    s_tempMsb = initTempMsb;
+    s_tempLsb = initTempLsb;
+    s_tempValid = initTempValid;
     s_lastSyncMs = now;
     s_lastTempMs = now;
     portEXIT_CRITICAL(&s_stateMux);
 
     if (present) {
-        Serial.printf("[RTC] DS3231MZ OK (SDA=%d, SCL=%d): %04u-%02u-%02u %02u:%02u:%02u | %.2f C\n",
+        Serial.printf("[RTC] %s OK (SDA=%d, SCL=%d): %04u-%02u-%02u %02u:%02u:%02u\n",
+                      RTC_USE_DS1307 ? "DS1307" : "DS3231MZ",
                       PIN_RTC_SDA, PIN_RTC_SCL,
                       (unsigned)initDt.year, (unsigned)initDt.month, (unsigned)initDt.day,
-                      (unsigned)initDt.hour, (unsigned)initDt.minute, (unsigned)initDt.second,
-                      initTemp);
+                      (unsigned)initDt.hour, (unsigned)initDt.minute, (unsigned)initDt.second);
+        if (RTC_USE_DS1307) {
+            Serial.println("[RTC] Temp: N/A (DS1307 has no temperature sensor)");
+        } else if (initTempValid) {
+            if ((initTempLsb & 0x3FU) == 0) {
+                Serial.printf("[RTC] Temp: %.2f C | raw: 0x%02X 0x%02X\n",
+                              initTemp, initTempMsb, initTempLsb);
+            } else {
+                Serial.printf("[RTC] Temp: INVALID | raw: 0x%02X 0x%02X (reserved bits set)\n",
+                              initTempMsb, initTempLsb);
+            }
+        } else {
+            Serial.println("[RTC] Temp: read failed");
+        }
     } else {
-        Serial.printf("[RTC] Khong thay DS3231 (0x%02X) -> Dung dong ho noi ESP32: %04u-%02u-%02u %02u:%02u:%02u\n",
+        Serial.printf("[RTC] %s not found (0x%02X); using ESP32 clock: %04u-%02u-%02u %02u:%02u:%02u\n",
+                      RTC_USE_DS1307 ? "DS1307" : "DS3231MZ",
                       (unsigned)RTC_I2C_ADDR,
                       (unsigned)initDt.year, (unsigned)initDt.month, (unsigned)initDt.day,
                       (unsigned)initDt.hour, (unsigned)initDt.minute, (unsigned)initDt.second);
@@ -306,7 +344,7 @@ void RtcManager::update(uint32_t nowMs) {
         return;
     }
 
-    bool needTemp = ((uint32_t)(nowMs - lastTemp) >= RTC_TEMP_PERIOD_MS);
+    bool needTemp = !RTC_USE_DS1307 && ((uint32_t)(nowMs - lastTemp) >= RTC_TEMP_PERIOD_MS);
     bool needSync = ((uint32_t)(nowMs - lastSync) >= RTC_SYNC_PERIOD_MS);
     if (!needTemp && !needSync) {
         return;
@@ -318,9 +356,14 @@ void RtcManager::update(uint32_t nowMs) {
 
     if (needTemp) {
         float t = 0.0f;
-        if (readHwTemp(t)) {
+        uint8_t msb = 0;
+        uint8_t lsb = 0;
+        if (readHwTemp(t, msb, lsb)) {
             portENTER_CRITICAL(&s_stateMux);
             s_tempC = t;
+            s_tempMsb = msb;
+            s_tempLsb = lsb;
+            s_tempValid = true;
             s_lastTempMs = nowMs;
             portEXIT_CRITICAL(&s_stateMux);
         }
@@ -393,4 +436,20 @@ float RtcManager::temperatureC() const {
     t = s_tempC;
     portEXIT_CRITICAL(&s_stateMux);
     return t;
+}
+
+bool RtcManager::temperatureRaw(uint8_t& msb, uint8_t& lsb) const {
+    portENTER_CRITICAL(&s_stateMux);
+    bool valid = s_tempValid;
+    msb = s_tempMsb;
+    lsb = s_tempLsb;
+    portEXIT_CRITICAL(&s_stateMux);
+    return valid && !RTC_USE_DS1307;
+}
+
+bool RtcManager::temperatureValid() const {
+    portENTER_CRITICAL(&s_stateMux);
+    bool valid = !RTC_USE_DS1307 && s_tempValid && ((s_tempLsb & 0x3FU) == 0);
+    portEXIT_CRITICAL(&s_stateMux);
+    return valid;
 }

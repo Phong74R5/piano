@@ -22,7 +22,7 @@
 // - GPIO 13 (SDA), GPIO 3 (SCL): Bus I2C0 cho RTC DS3231MZ (trở kéo lên 4.7k).
 //   (GPIO 3 mặc định bỏ qua lúc boot khi EFUSE_STRAP_JTAG_SEL=0; kéo HIGH cũng chọn USB-JTAG).
 // ============================================================================
-static const char* const FW_VERSION_STR = "2.0.0";
+static const char* const FW_VERSION_STR = "2.1.0-test";
 
 // Helper giới hạn giá trị chuẩn C++11, tránh xung đột macro/template min/max
 template <typename T>
@@ -31,9 +31,12 @@ static inline T clampv(T v, T lo, T hi) {
 }
 
 // ============================================================================
-// 1. MA TRẬN PHÍM 6 HÀNG x 5 CỘT (30 NÚT, DIODE 1N4148 CHỐNG GHOSTING)
-//    Hướng diode: Hàng (ROW) được kéo LOW lần lượt để quét, Cột (COL) là
-//    INPUT_PULLUP + trở kéo lên ngoài 10k -> Cathode 1N4148 quay về phía ROW.
+// 1. REV 3: 25 external TTP223B modules + 5 UI switches, same 6 x 5 matrix.
+//    TTP223B: 3.3V supply, active-HIGH direct/momentary output.
+//    ROW 0..4 -> NMOS source; COL -> diode A/K -> NMOS drain.
+//    Gate driven by a 3.3V buffer with 5V-tolerant inputs. Inactive ROWs stay HIGH.
+//    ROW 5 retains the UI switches. COL pull-ups remain tied to MCU 3.3V.
+//    TTP223B internal 60/220ms response cannot be removed by faster matrix scans.
 // ============================================================================
 static const uint8_t MATRIX_ROWS = 6;
 static const uint8_t MATRIX_COLS = 5;
@@ -121,7 +124,7 @@ static const uint32_t UI_TASK_PERIOD_MS = 20;
 static_assert(TFT_CS == PIN_LCD_CS && TFT_DC == PIN_LCD_DC &&
               TFT_MOSI == PIN_LCD_MOSI && TFT_SCLK == PIN_LCD_SCLK &&
               TFT_RST == PIN_LCD_RST,
-              "Cau hinh chan TFT_eSPI trong platformio.ini phai khop config.h");
+              "TFT_eSPI pin settings in platformio.ini must match config.h");
 #endif
 
 // ============================================================================
@@ -196,14 +199,16 @@ static const uint32_t SETTINGS_SAVE_DELAY_MS = 3000;
 static const uint32_t SETTINGS_SAVE_FORCE_MS = 30000;
 
 // ============================================================================
-// 8. ĐỒNG HỒ THỜI GIAN THỰC RTC DS3231MZ (I2C0)
+// 8. ĐỒNG HỒ THỜI GIAN THỰC RTC (I2C0)
 // ============================================================================
+// Tiny RTC V1026 dùng DS1307. Đặt false khi lắp DS3231MZ theo sơ đồ PCB.
+static const bool RTC_USE_DS1307 = true;
 static const int PIN_RTC_SDA = 13;
 static const int PIN_RTC_SCL = 3;
 static const uint8_t RTC_I2C_ADDR = 0x68;
-static const uint32_t RTC_I2C_FREQ = 400000UL;
+static const uint32_t RTC_I2C_FREQ = 100000UL;
 static const uint16_t RTC_I2C_TIMEOUT_MS = 20;
-static const uint32_t RTC_SYNC_PERIOD_MS = 600000UL; // Đồng bộ lại với DS3231 mỗi 10 phút
+static const uint32_t RTC_SYNC_PERIOD_MS = 600000UL; // Đồng bộ lại với RTC mỗi 10 phút
 static const uint32_t RTC_TEMP_PERIOD_MS = 30000UL;  // Đọc cảm biến nhiệt DS3231 mỗi 30 giây
 
 // ============================================================================
