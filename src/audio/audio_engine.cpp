@@ -259,6 +259,8 @@ bool AudioEngine::begin() {
     esp_err_t err = i2s_driver_install(I2S_NUM_0, &i2sCfg, 0, NULL);
     if (err != ESP_OK) {
         Serial.printf("[Audio] i2s_driver_install failed: %d\n", (int)err);
+        vQueueDelete(s_cmdQueue);
+        s_cmdQueue = NULL;
         return false;
     }
 
@@ -272,6 +274,9 @@ bool AudioEngine::begin() {
     err = i2s_set_pin(I2S_NUM_0, &pinCfg);
     if (err != ESP_OK) {
         Serial.printf("[Audio] i2s_set_pin failed: %d\n", (int)err);
+        i2s_driver_uninstall(I2S_NUM_0);
+        vQueueDelete(s_cmdQueue);
+        s_cmdQueue = NULL;
         return false;
     }
 
@@ -291,6 +296,10 @@ bool AudioEngine::begin() {
     );
     if (ok != pdPASS) {
         Serial.println("[Audio] Failed to create AudioTask on Core 0");
+        s_audioTask = NULL;
+        i2s_driver_uninstall(I2S_NUM_0);
+        vQueueDelete(s_cmdQueue);
+        s_cmdQueue = NULL;
         return false;
     }
 
