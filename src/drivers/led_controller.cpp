@@ -35,6 +35,7 @@ struct LedRenderSnapshot {
 static Adafruit_NeoPixel s_strip(NUM_LEDS, PIN_LED_DATA, NEO_GRB + NEO_KHZ800);
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static LedRenderSnapshot s_state;
+static LedRenderSnapshot s_renderSnap;
 
 static inline uint8_t chanR(uint32_t c) { return (uint8_t)((c >> 16) & 0xFF); }
 static inline uint8_t chanG(uint32_t c) { return (uint8_t)((c >> 8) & 0xFF); }
@@ -135,7 +136,7 @@ void LedController::clearAll() {
 }
 
 void LedController::update(uint32_t nowMs) {
-    LedRenderSnapshot snap;
+    LedRenderSnapshot& snap = s_renderSnap;
     portENTER_CRITICAL(&s_mux);
     snap = s_state;
     portEXIT_CRITICAL(&s_mux);
