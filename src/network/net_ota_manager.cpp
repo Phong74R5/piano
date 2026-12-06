@@ -285,9 +285,14 @@ void NetOtaManager::begin() {
     Serial.printf("[NetOTA] DeviceID=%s | Partition=%s | FW=%s | NetEnabled=%s\n",
                   s_deviceId, s_partLabel, FW_VERSION_STR, s_enabled ? "ON" : "STANDBY");
 
-    if (s_enabled && s_wifiSsid[0] != '\0') {
-        ensureTaskStarted();
-    }
+}
+
+void NetOtaManager::startTaskIfEnabled() {
+    bool shouldStart;
+    portENTER_CRITICAL(&s_mux);
+    shouldStart = s_enabled && s_wifiSsid[0] != '\0';
+    portEXIT_CRITICAL(&s_mux);
+    if (shouldStart) ensureTaskStarted();
 }
 
 void NetOtaManager::ensureTaskStarted() {

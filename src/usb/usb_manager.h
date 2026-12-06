@@ -7,7 +7,8 @@ class Stream;
 
 class UsbManager {
 public:
-    void begin(); // Khởi tạo Composite TinyUSB (USB-MIDI + USB-CDC) & tạo UsbTask trên Core 1
+    void begin(); // Khởi tạo Composite TinyUSB (USB-MIDI + USB-CDC)
+    void startTask();
 
     // Gửi sự kiện MIDI ra máy tính/điện thoại (không chặn, gọi an toàn từ InputTask)
     void sendNoteOn(uint8_t midiNote, uint8_t velocity);

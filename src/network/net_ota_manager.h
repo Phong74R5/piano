@@ -18,6 +18,7 @@ struct NetOtaStatus {
 class NetOtaManager {
 public:
     void begin(); // Xác nhận OTA boot health, đọc cấu hình NVS; chỉ chạy WiFi nếu đang bật
+    void startTaskIfEnabled();
 
     // Cấu hình động (lưu NVS namespace "piano_net", gọi được từ USB-CDC CLI hoặc code tương lai)
     void setEnabled(bool enable);

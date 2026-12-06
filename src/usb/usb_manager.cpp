@@ -89,7 +89,9 @@ void UsbManager::begin() {
 #else
     Serial.println("[USB] ARDUINO_USB_MODE=1 -> UART0 CLI only (TinyUSB MIDI disabled)");
 #endif
+}
 
+void UsbManager::startTask() {
     xTaskCreatePinnedToCore(
         taskEntry,
         "UsbTask",

@@ -141,6 +141,8 @@ void setup() {
     xTaskCreatePinnedToCore(ledTask,   "LedTask",   LED_TASK_STACK,   NULL, LED_TASK_PRIO,   NULL, LED_TASK_CORE);
     xTaskCreatePinnedToCore(uiTask,    "UiTask",    UI_TASK_STACK,    NULL, UI_TASK_PRIO,    NULL, UI_TASK_CORE);
     xTaskCreatePinnedToCore(powerTask, "PowerTask", POWER_TASK_STACK, NULL, POWER_TASK_PRIO, NULL, POWER_TASK_CORE);
+    Usb.startTask();
+    NetOta.startTaskIfEnabled();
 
     // Chờ I2S DMA chạy ổn định và giữ trễ 500ms trước khi mở loa
     uint32_t waitStart = millis();
