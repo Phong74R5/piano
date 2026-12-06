@@ -242,7 +242,7 @@ void PowerManager::update(uint32_t nowMs) {
     bool shouldIdle = s_status.idle;
     if (s_status.onAdapter) {
         shouldIdle = false;
-    } else if (!s_status.idle && (uint32_t)(nowMs - lastAct) > IDLE_TIMEOUT_MS) {
+    } else if (!s_status.idle && (int32_t)(nowMs - lastAct) > (int32_t)IDLE_TIMEOUT_MS) {
         shouldIdle = true;
     }
 
