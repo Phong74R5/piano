@@ -31,12 +31,14 @@ static const char* const NET_NVS_NS = "piano_net";
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static TaskHandle_t s_netTask = NULL;
+static bool s_starting = false;
 static esp_mqtt_client_handle_t s_mqttClient = NULL;
 
 static bool s_enabled = (NET_DEFAULT_ENABLED != 0);
 static char s_wifiSsid[64] = "";
 static char s_wifiPass[64] = "";
 static char s_mqttUri[128] = "";
+static char s_activeMqttUri[128] = "";
 static char s_topicPrefix[32] = "";
 
 static char s_deviceId[16] = "000000";
@@ -76,8 +78,8 @@ static void copyStr(char* dst, size_t dstSz, const char* src) {
     dst[dstSz - 1] = '\0';
 }
 
-static void rebuildTopics() {
-    const char* pfx = (s_topicPrefix[0] != '\0') ? s_topicPrefix : NET_TOPIC_PREFIX;
+static void rebuildTopics(const char* prefix) {
+    const char* pfx = (prefix[0] != '\0') ? prefix : NET_TOPIC_PREFIX;
     snprintf(s_clientId,     sizeof(s_clientId),     "%s_%s",           pfx, s_deviceId);
     snprintf(s_topicStatus,  sizeof(s_topicStatus),  "%s/%s/status",    pfx, s_deviceId);
     snprintf(s_topicCmd,     sizeof(s_topicCmd),     "%s/%s/cmd",       pfx, s_deviceId);
@@ -280,11 +282,11 @@ void NetOtaManager::begin() {
         portEXIT_CRITICAL(&s_mux);
     }
 
-    rebuildTopics();
-
     Serial.printf("[NetOTA] DeviceID=%s | Partition=%s | FW=%s | NetEnabled=%s\n",
                   s_deviceId, s_partLabel, FW_VERSION_STR, s_enabled ? "ON" : "STANDBY");
-
+    portENTER_CRITICAL(&s_mux);
+    s_configDirty = true;
+    portEXIT_CRITICAL(&s_mux);
 }
 
 void NetOtaManager::startTaskIfEnabled() {
@@ -296,16 +298,26 @@ void NetOtaManager::startTaskIfEnabled() {
 }
 
 void NetOtaManager::ensureTaskStarted() {
-    if (s_netTask == NULL) {
-        xTaskCreatePinnedToCore(
+    portENTER_CRITICAL(&s_mux);
+    bool create = s_netTask == NULL && !s_starting;
+    if (create) s_starting = true;
+    portEXIT_CRITICAL(&s_mux);
+    if (create) {
+        TaskHandle_t task = NULL;
+        BaseType_t result = xTaskCreatePinnedToCore(
             taskEntry,
             "NetTask",
             NET_TASK_STACK,
             this,
             NET_TASK_PRIO,
-            &s_netTask,
+            &task,
             NET_TASK_CORE
         );
+        portENTER_CRITICAL(&s_mux);
+        s_netTask = result == pdPASS ? task : NULL;
+        s_starting = false;
+        portEXIT_CRITICAL(&s_mux);
+        if (result != pdPASS) Serial.println("[NetOTA] Failed to create NetTask");
     }
 }
 
@@ -369,7 +381,6 @@ void NetOtaManager::configureMqtt(const char* brokerUri, const char* topicPrefix
     s_configDirty = true;
     portEXIT_CRITICAL(&s_mux);
 
-    rebuildTopics();
 }
 
 bool NetOtaManager::requestOta(const char* url) {
@@ -454,14 +465,13 @@ const char* NetOtaManager::activePartitionLabel() const {
 }
 
 void NetOtaManager::startMqttClient() {
-    if (s_mqttClient != NULL || s_mqttUri[0] == '\0') {
+    if (s_mqttClient != NULL || s_activeMqttUri[0] == '\0') {
         return;
     }
-    rebuildTopics();
 
     esp_mqtt_client_config_t mqttCfg;
     memset(&mqttCfg, 0, sizeof(mqttCfg));
-    mqttCfg.uri = s_mqttUri;
+    mqttCfg.uri = s_activeMqttUri;
     mqttCfg.client_id = s_clientId;
     mqttCfg.lwt_topic = s_topicStatus;
     mqttCfg.lwt_msg = "{\"online\":false}";
@@ -473,7 +483,7 @@ void NetOtaManager::startMqttClient() {
     if (s_mqttClient != NULL) {
         esp_mqtt_client_register_event(s_mqttClient, MQTT_EVENT_ANY, mqttEventHandler, NULL);
         esp_mqtt_client_start(s_mqttClient);
-        Serial.printf("[MQTT] Connecting to %s...\n", s_mqttUri);
+        Serial.printf("[MQTT] Connecting to %s...\n", s_activeMqttUri);
     }
 }
 
@@ -627,6 +637,12 @@ void NetOtaManager::taskLoop() {
 
         if (dirty) {
             stopMqttClient();
+            char prefix[sizeof(s_topicPrefix)];
+            portENTER_CRITICAL(&s_mux);
+            copyStr(s_activeMqttUri, sizeof(s_activeMqttUri), s_mqttUri);
+            copyStr(prefix, sizeof(prefix), s_topicPrefix);
+            portEXIT_CRITICAL(&s_mux);
+            rebuildTopics(prefix);
             if (!en) {
                 WiFi.disconnect(true);
                 WiFi.mode(WIFI_OFF);
@@ -714,11 +730,15 @@ void NetOtaManager::taskLoop() {
                     }
                 }
 
-                if (isMqttConnected() &&
+                bool publish = false;
+                portENTER_CRITICAL(&s_mux);
+                if (s_mqttConnected &&
                     (s_lastStatusPubMs == 0 || (uint32_t)(now - s_lastStatusPubMs) >= NET_STATUS_INTERVAL_MS)) {
                     s_lastStatusPubMs = now;
-                    publishTelemetry();
+                    publish = true;
                 }
+                portEXIT_CRITICAL(&s_mux);
+                if (publish) publishTelemetry();
             }
         }
 
