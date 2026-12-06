@@ -72,6 +72,9 @@ void UsbManager::begin() {
     USB.productName("ESP32-S3 Digital Piano");
     USB.manufacturerName("PianoPCB");
     USB.serialNumber(NetOta.deviceId());
+    // Doi bcdDevice de Windows bo cache descriptor cu (truoc day chua co MIDI)
+    // va nhan lai thiet bi composite MIDI + CDC tu dau.
+    USB.firmwareVersion(0x0201);
 
 #if ENABLE_USB_MIDI
     tinyusb_enable_interface(USB_INTERFACE_MIDI, TUD_MIDI_DESC_LEN, loadMidiDescriptor);
@@ -82,9 +85,9 @@ void UsbManager::begin() {
 #endif
 
     USB.begin();
-    Serial.println("[USB] Native TinyUSB Composite (USB-MIDI + USB-CDC) da san sang tren GPIO19/20");
+    Serial.println("[USB] Native TinyUSB Composite (USB-MIDI + USB-CDC) ready on GPIO19/20");
 #else
-    Serial.println("[USB] ARDUINO_USB_MODE=1 -> Chi dung CLI qua UART0 (khong bat TinyUSB MIDI)");
+    Serial.println("[USB] ARDUINO_USB_MODE=1 -> UART0 CLI only (TinyUSB MIDI disabled)");
 #endif
 
     xTaskCreatePinnedToCore(
@@ -209,32 +212,49 @@ void UsbManager::executeCliCommand(Stream& io, char* line) {
 
     if (strcasecmp(line, "HELP") == 0) {
         io.println("=== PIANO S3 USB/UART CLI ===");
-        io.println("  STATUS                       - Xem trang thai RTC, Pin, USB, WiFi/MQTT/OTA");
-        io.println("  TIME YYYY-MM-DD HH:MM:SS     - Cai dat dong ho DS3231MZ");
-        io.println("  WIFI <ssid> <password>       - Luu WiFi & bat ket noi mang");
-        io.println("  MQTT <mqtt://host:port>      - Luu dia chi MQTT broker");
-        io.println("  NET ON | NET OFF             - Bat/tat WiFi + MQTT (Standby tiet kiem pin)");
-        io.println("  OTA <http://.../fw.bin>      - Kich hoat cap nhat OTA qua HTTP");
+        io.println("  STATUS                       - Show RTC, power, USB, network and OTA status");
+        io.println("  TIME YYYY-MM-DD HH:MM:SS     - Set RTC time");
+        io.println("  WIFI \"<ssid>\" <password>   - Save WiFi (quote SSIDs with spaces)");
+        io.println("  MQTT <mqtt://host:port>      - Save MQTT broker address");
+        io.println("  NET ON | NET OFF             - Enable or disable WiFi and MQTT");
+        io.println("  OTA <http://.../fw.bin>      - Start HTTP firmware update");
         return;
     }
 
     if (strcasecmp(line, "STATUS") == 0) {
         RtcDateTime dt;
         Rtc.getNow(dt);
+        uint8_t tempMsb = 0;
+        uint8_t tempLsb = 0;
+        bool tempRead = Rtc.temperatureRaw(tempMsb, tempLsb);
         PowerStatus pwr = Power.status();
         NetOtaStatus ns;
         NetOta.getStatus(ns);
 
         io.printf("FW: %s | Partition: %s | ID: %s\n",
                   FW_VERSION_STR, NetOta.activePartitionLabel(), NetOta.deviceId());
-        io.printf("RTC (%s): %04u-%02u-%02u %02u:%02u:%02u | Temp: %.2f C\n",
-                  Rtc.isHardwarePresent() ? "DS3231MZ" : "INTERNAL",
+        io.printf("RTC (%s): %04u-%02u-%02u %02u:%02u:%02u",
+                  Rtc.isHardwarePresent() ? (RTC_USE_DS1307 ? "DS1307" : "DS3231MZ") : "INTERNAL",
                   (unsigned)dt.year, (unsigned)dt.month, (unsigned)dt.day,
-                  (unsigned)dt.hour, (unsigned)dt.minute, (unsigned)dt.second,
-                  Rtc.temperatureC());
+                  (unsigned)dt.hour, (unsigned)dt.minute, (unsigned)dt.second);
+        if (RTC_USE_DS1307 && Rtc.isHardwarePresent()) {
+            io.println(" | Temp: N/A (DS1307 has no temperature sensor)");
+        } else if (tempRead && Rtc.temperatureValid()) {
+            io.printf(" | Temp: %.2f C | Raw: 0x%02X 0x%02X (last good read)\n",
+                      Rtc.temperatureC(), tempMsb, tempLsb);
+        } else if (tempRead) {
+            io.printf(" | Temp: N/A | Raw: 0x%02X 0x%02X (invalid reserved bits)\n",
+                      tempMsb, tempLsb);
+        } else {
+            io.println(" | Temp: N/A (read failed / unavailable)");
+        }
         io.printf("Power: %.2fV (%u%%) | Adapter: %s | Amp: %s\n",
                   pwr.batteryV, (unsigned)pwr.percent,
                   pwr.onAdapter ? "YES" : "NO", pwr.ampOn ? "ON" : "MUTE");
+        io.printf("Heap: free=%lu B | min=%lu B | largest=%lu B | total=%lu B | tasks=%u\n",
+                  (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(),
+                  (unsigned long)ESP.getMaxAllocHeap(), (unsigned long)ESP.getHeapSize(),
+                  (unsigned)uxTaskGetNumberOfTasks());
         io.printf("USB Mounted: %s | Net: %s | WiFi: %s (%s) | MQTT: %s\n",
                   isMounted() ? "YES" : "NO",
                   ns.enabled ? "ON" : "STANDBY",
@@ -258,26 +278,58 @@ void UsbManager::executeCliCommand(Stream& io, char* line) {
             io.printf("RTC set %04d-%02d-%02d %02d:%02d:%02d -> %s\n",
                       y, mo, d, h, mi, s, ok ? "OK" : "ERR");
         } else {
-            io.println("Cu phap: TIME YYYY-MM-DD HH:MM:SS");
+            io.println("Usage: TIME YYYY-MM-DD HH:MM:SS");
         }
         return;
     }
 
     if (strncasecmp(line, "WIFI ", 5) == 0) {
+        // SSIDs may contain spaces:
+        //   WIFI "My Network" password123  (quoted SSID is recommended)
+        //   WIFI My Network password123    (last token is the password)
+        //   WIFI "My Network"               (open network)
+        char ssid[33] = "";
+        char pass[65] = "";
         char* p = line + 5;
         while (*p == ' ') p++;
-        char* sp = strchr(p, ' ');
-        if (sp != NULL) {
-            *sp = '\0';
-            char* pass = sp + 1;
-            while (*pass == ' ') pass++;
-            NetOta.configureWifi(p, pass);
-            io.printf("Da luu WiFi SSID='%s' va bat ket noi.\n", p);
-        } else if (*p != '\0') {
-            NetOta.configureWifi(p, "");
-            io.printf("Da luu WiFi mo SSID='%s' va bat ket noi.\n", p);
+
+        if (*p == '"' || *p == '\'') {
+            char q = *p++;
+            char* end = strchr(p, q);
+            if (end == NULL) {
+                io.println("Error: missing closing quote in SSID");
+                return;
+            }
+            *end = '\0';
+            strlcpy(ssid, p, sizeof(ssid));
+            char* r = end + 1;
+            while (*r == ' ') r++;
+            size_t rl = strlen(r);
+            if (rl >= 2 && (r[0] == '"' || r[0] == '\'') && r[rl - 1] == r[0]) {
+                r[rl - 1] = '\0';
+                r++;
+            }
+            strlcpy(pass, r, sizeof(pass));
         } else {
-            io.println("Cu phap: WIFI <ssid> <password>");
+            size_t len = strlen(p);
+            while (len > 0 && p[len - 1] == ' ') p[--len] = '\0';
+            char* sp = strrchr(p, ' ');
+            if (sp != NULL) {
+                strlcpy(pass, sp + 1, sizeof(pass));
+                while (sp > p && *(sp - 1) == ' ') sp--;
+                *sp = '\0';
+            }
+            strlcpy(ssid, p, sizeof(ssid));
+        }
+
+        if (ssid[0] == '\0') {
+            io.println("Usage: WIFI \"<ssid>\" <password>  (example: WIFI \"My Network\" password123)");
+        } else if (pass[0] != '\0' && strlen(pass) < 8) {
+            io.println("Error: WPA2 password must have at least 8 characters. Quote SSIDs with spaces.");
+        } else {
+            NetOta.configureWifi(ssid, pass);
+            io.printf("Saved WiFi SSID='%s' (%s); connecting.\n",
+                      ssid, pass[0] ? "password set" : "open network");
         }
         return;
     }
@@ -287,21 +339,21 @@ void UsbManager::executeCliCommand(Stream& io, char* line) {
         while (*uri == ' ') uri++;
         if (*uri != '\0') {
             NetOta.configureMqtt(uri);
-            io.printf("Da luu MQTT Broker='%s'.\n", uri);
+            io.printf("Saved MQTT broker='%s'.\n", uri);
         } else {
-            io.println("Cu phap: MQTT mqtt://broker:1883");
+            io.println("Usage: MQTT mqtt://broker:1883");
         }
         return;
     }
 
     if (strcasecmp(line, "NET ON") == 0) {
         NetOta.setEnabled(true);
-        io.println("Da BAT WiFi/MQTT.");
+        io.println("WiFi/MQTT enabled.");
         return;
     }
     if (strcasecmp(line, "NET OFF") == 0) {
         NetOta.setEnabled(false);
-        io.println("Da TAT WiFi/MQTT (Standby).");
+        io.println("WiFi/MQTT disabled (standby).");
         return;
     }
 
@@ -309,14 +361,14 @@ void UsbManager::executeCliCommand(Stream& io, char* line) {
         char* url = line + 4;
         while (*url == ' ') url++;
         if (NetOta.requestOta(url)) {
-            io.printf("Da gui yeu cau OTA: %s\n", url);
+            io.printf("OTA requested: %s\n", url);
         } else {
-            io.println("Khong the bat dau OTA (dang cap nhat hoac URL rong).");
+            io.println("Cannot start OTA (update in progress or empty URL).");
         }
         return;
     }
 
-    io.printf("Lenh khong hop le: '%s' (go HELP de xem huong dan)\n", line);
+    io.printf("Unknown command: '%s' (type HELP for commands)\n", line);
 }
 
 void UsbManager::processCliStream(Stream& io, char* buf, size_t& len, size_t cap) {
