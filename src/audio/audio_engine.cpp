@@ -364,7 +364,9 @@ void AudioEngine::taskLoop() {
                                  std::memory_order_relaxed);
 
         size_t bytesWritten = 0;
-        i2s_write(I2S_NUM_0, s_audioBuf, sizeof(s_audioBuf), &bytesWritten, portMAX_DELAY);
+        esp_err_t err = i2s_write(I2S_NUM_0, s_audioBuf, sizeof(s_audioBuf),
+                                  &bytesWritten, pdMS_TO_TICKS(100));
+        if (err != ESP_OK) vTaskDelay(pdMS_TO_TICKS(5));
 
         if (!s_running.load()) {
             s_running.store(true);
