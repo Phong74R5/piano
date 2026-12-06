@@ -6,6 +6,7 @@
 #include <math.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/portmacro.h>
+#include <freertos/semphr.h>
 
 PowerManager Power;
 
@@ -58,6 +59,7 @@ static void writeBacklightHardware(uint8_t pct) {
 }
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t s_hwMutex = NULL;
 
 static PowerStatus s_status = {0.0f, 0, false, false, false, false, false};
 static uint32_t s_version = 0;
@@ -72,11 +74,35 @@ static uint8_t s_adapterStableCount = 0;
 static bool s_batInitialized = false;
 static float s_batEmaV = 0.0f;
 static uint32_t s_lastBatSampleMs = 0;
-static int8_t s_lastLedCapState = -1; // -1: chưa áp dụng, 0: bình thường, 1: pin yếu
+static void syncHardwareOutputs() {
+    if (s_hwMutex == NULL || xSemaphoreTake(s_hwMutex, pdMS_TO_TICKS(50)) != pdTRUE) {
+        Serial.println("[Power] Hardware output mutex unavailable");
+        return;
+    }
+    bool ampOn, idle, lowBattery;
+    uint8_t backlight;
+    portENTER_CRITICAL(&s_mux);
+    ampOn = s_status.ampOn;
+    idle = s_status.idle;
+    lowBattery = s_status.lowBattery;
+    backlight = s_userBacklightPct;
+    portEXIT_CRITICAL(&s_mux);
+    digitalWrite(AMP_MUTE_PIN, ampOn ? HIGH : LOW);
+    writeBacklightHardware(idle ? LCD_IDLE_DIM_PCT : backlight);
+    Leds.setEnabled(!idle);
+    Leds.setBrightnessCap(lowBattery ? LED_LOWBAT_CAP_PCT : 100);
+    xSemaphoreGive(s_hwMutex);
+}
 
 } // namespace
 
 void PowerManager::begin() {
+    if (s_hwMutex == NULL) {
+        s_hwMutex = xSemaphoreCreateMutex();
+        if (s_hwMutex == NULL) {
+            Serial.println("[Power] Failed to create hardware output mutex");
+        }
+    }
     pinMode(AMP_MUTE_PIN, OUTPUT);
     digitalWrite(AMP_MUTE_PIN, LOW);
 
@@ -107,7 +133,6 @@ void PowerManager::begin() {
     s_batInitialized = false;
     s_batEmaV = 0.0f;
     s_lastBatSampleMs = 0;
-    s_lastLedCapState = -1;
     portEXIT_CRITICAL(&s_mux);
 
     s_lastActivityMs.store(millis());
@@ -127,9 +152,7 @@ void PowerManager::setAmpEnabled(bool on) {
     }
     portEXIT_CRITICAL(&s_mux);
 
-    if (changed) {
-        digitalWrite(AMP_MUTE_PIN, hwOn ? HIGH : LOW);
-    }
+    if (changed) syncHardwareOutputs();
 }
 
 void PowerManager::update(uint32_t nowMs) {
@@ -153,12 +176,7 @@ void PowerManager::update(uint32_t nowMs) {
     uint32_t lastAct = s_lastActivityMs.load();
 
     // Biến cục bộ để thực thi phần cứng bên ngoài spinlock
-    bool writeAmp = false;
-    bool targetAmpOn = false;
-    bool writeBl = false;
-    uint8_t targetBlPct = 0;
-    int8_t writeLedEnabled = -1; // -1: giữ nguyên, 0: tắt, 1: bật
-    int8_t writeLedCap = -1;     // -1: giữ nguyên, 0: 100%, 1: LED_LOWBAT_CAP_PCT
+    bool syncOutputs = false;
 
     portENTER_CRITICAL(&s_mux);
     bool statusChanged = false;
@@ -230,12 +248,7 @@ void PowerManager::update(uint32_t nowMs) {
     if (s_status.lowBattery != newLowBat) {
         s_status.lowBattery = newLowBat;
         statusChanged = true;
-    }
-
-    int8_t desiredCapState = newLowBat ? 1 : 0;
-    if (s_lastLedCapState != desiredCapState) {
-        s_lastLedCapState = desiredCapState;
-        writeLedCap = desiredCapState;
+        syncOutputs = true;
     }
 
     // Xét trạng thái nghỉ tiết kiệm pin (Idle sau 60s không thao tác khi dùng Pin)
@@ -254,12 +267,7 @@ void PowerManager::update(uint32_t nowMs) {
         if (s_status.ampOn != nextAmp) {
             s_status.ampOn = nextAmp;
         }
-        writeAmp = true;
-        targetAmpOn = nextAmp;
-
-        writeBl = true;
-        targetBlPct = shouldIdle ? LCD_IDLE_DIM_PCT : s_userBacklightPct;
-        writeLedEnabled = shouldIdle ? 0 : 1;
+        syncOutputs = true;
     }
 
     if (statusChanged) {
@@ -267,60 +275,34 @@ void PowerManager::update(uint32_t nowMs) {
     }
     portEXIT_CRITICAL(&s_mux);
 
-    // Thực thi thay đổi phần cứng ngoài vùng spinlock
-    if (writeAmp) {
-        digitalWrite(AMP_MUTE_PIN, targetAmpOn ? HIGH : LOW);
-    }
-    if (writeBl) {
-        writeBacklightHardware(targetBlPct);
-    }
-    if (writeLedEnabled >= 0) {
-        Leds.setEnabled(writeLedEnabled == 1);
-    }
-    if (writeLedCap >= 0) {
-        Leds.setBrightnessCap((writeLedCap == 1) ? LED_LOWBAT_CAP_PCT : 100);
-    }
+    if (syncOutputs) syncHardwareOutputs();
 }
 
 bool PowerManager::notifyActivity() {
     s_lastActivityMs.store(millis());
 
     bool woke = false;
-    bool targetAmpOn = false;
-    uint8_t userBl = 0;
 
     portENTER_CRITICAL(&s_mux);
     if (s_status.idle) {
         s_status.idle = false;
-        targetAmpOn = s_ampRequested;
-        s_status.ampOn = targetAmpOn;
-        userBl = s_userBacklightPct;
+        s_status.ampOn = s_ampRequested;
         s_version++;
         woke = true;
     }
     portEXIT_CRITICAL(&s_mux);
 
-    if (woke) {
-        digitalWrite(AMP_MUTE_PIN, targetAmpOn ? HIGH : LOW);
-        writeBacklightHardware(userBl);
-        Leds.setEnabled(true);
-    }
+    if (woke) syncHardwareOutputs();
 
     return woke;
 }
 
 void PowerManager::setBacklight(uint8_t pct) {
     uint8_t clamped = clampv<uint8_t>(pct, 0, 100);
-    bool isIdle = false;
-
     portENTER_CRITICAL(&s_mux);
     s_userBacklightPct = clamped;
-    isIdle = s_status.idle;
     portEXIT_CRITICAL(&s_mux);
-
-    if (!isIdle) {
-        writeBacklightHardware(clamped);
-    }
+    syncHardwareOutputs();
 }
 
 PowerStatus PowerManager::status() const {
