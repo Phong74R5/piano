@@ -88,7 +88,7 @@ static RtcDateTime parseCompileDateTime() {
 
 static bool lockI2c(uint32_t timeoutMs = 50) {
     if (s_i2cMutex == NULL) {
-        return true;
+        return false;
     }
     return (xSemaphoreTake(s_i2cMutex, pdMS_TO_TICKS(timeoutMs)) == pdTRUE);
 }
@@ -254,6 +254,7 @@ bool RtcManager::begin() {
 
     if (s_i2cMutex == NULL) {
         s_i2cMutex = xSemaphoreCreateMutex();
+        if (s_i2cMutex == NULL) Serial.println("[RTC] Failed to create I2C mutex");
     }
 
     Wire.begin(PIN_RTC_SDA, PIN_RTC_SCL, RTC_I2C_FREQ);
