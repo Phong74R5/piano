@@ -12,7 +12,6 @@
 #include "ui/piano_logo.h"
 
 #include <TFT_eSPI.h>
-#include <atomic>
 #include <stdio.h>
 #include <string.h>
 #include <esp_freertos_hooks.h>
@@ -91,8 +90,8 @@ static uint32_t s_monLastMs = 0;
 static uint32_t s_monLastAudioUs = 0;
 static uint32_t s_monLastTickTotal[2] = {};
 static uint32_t s_monLastTickIdle[2] = {};
-static std::atomic<uint32_t> s_monTickTotal[2];
-static std::atomic<uint32_t> s_monTickIdle[2];
+static volatile uint32_t s_monTickTotal[2] = {};
+static volatile uint32_t s_monTickIdle[2] = {};
 static TaskHandle_t s_monIdleTask[2] = {};
 static bool s_monTickHookReady[2] = {};
 static uint32_t s_monHeapFree = 0;
@@ -121,16 +120,16 @@ static const MonitorTaskDef MON_TASKS[MON_APP_TASKS] = {
 };
 
 static void IRAM_ATTR monitorTickCore0() {
-    s_monTickTotal[0].fetch_add(1, std::memory_order_relaxed);
+    s_monTickTotal[0] = s_monTickTotal[0] + 1U;
     if (xTaskGetCurrentTaskHandleForCPU(0) == s_monIdleTask[0]) {
-        s_monTickIdle[0].fetch_add(1, std::memory_order_relaxed);
+        s_monTickIdle[0] = s_monTickIdle[0] + 1U;
     }
 }
 
 static void IRAM_ATTR monitorTickCore1() {
-    s_monTickTotal[1].fetch_add(1, std::memory_order_relaxed);
+    s_monTickTotal[1] = s_monTickTotal[1] + 1U;
     if (xTaskGetCurrentTaskHandleForCPU(1) == s_monIdleTask[1]) {
-        s_monTickIdle[1].fetch_add(1, std::memory_order_relaxed);
+        s_monTickIdle[1] = s_monTickIdle[1] + 1U;
     }
 }
 
@@ -875,8 +874,8 @@ static void sampleMonitor(uint32_t nowMs, bool detailed) {
     uint32_t tickTotal[2] = {};
     uint32_t tickIdle[2] = {};
     for (uint8_t core = 0; core < 2; ++core) {
-        tickTotal[core] = s_monTickTotal[core].load(std::memory_order_relaxed);
-        tickIdle[core] = s_monTickIdle[core].load(std::memory_order_relaxed);
+        tickTotal[core] = s_monTickTotal[core];
+        tickIdle[core] = s_monTickIdle[core];
     }
     if (!first) {
         uint32_t elapsedBusyUs = (uint32_t)(busyUs - s_monLastAudioUs);
