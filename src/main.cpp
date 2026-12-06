@@ -137,10 +137,14 @@ void setup() {
     vTaskDelay(pdMS_TO_TICKS(400)); // Giữ màn hình boot thoáng qua cho người dùng thấy
 
     // Khởi tạo các FreeRTOS task trên Core 1 (AudioTask đã chạy độc lập trên Core 0)
-    xTaskCreatePinnedToCore(inputTask, "InputTask", INPUT_TASK_STACK, NULL, INPUT_TASK_PRIO, NULL, INPUT_TASK_CORE);
-    xTaskCreatePinnedToCore(ledTask,   "LedTask",   LED_TASK_STACK,   NULL, LED_TASK_PRIO,   NULL, LED_TASK_CORE);
-    xTaskCreatePinnedToCore(uiTask,    "UiTask",    UI_TASK_STACK,    NULL, UI_TASK_PRIO,    NULL, UI_TASK_CORE);
-    xTaskCreatePinnedToCore(powerTask, "PowerTask", POWER_TASK_STACK, NULL, POWER_TASK_PRIO, NULL, POWER_TASK_CORE);
+    if (xTaskCreatePinnedToCore(inputTask, "InputTask", INPUT_TASK_STACK, NULL, INPUT_TASK_PRIO, NULL, INPUT_TASK_CORE) != pdPASS)
+        Serial.println("[Main] Failed to create InputTask");
+    if (xTaskCreatePinnedToCore(ledTask, "LedTask", LED_TASK_STACK, NULL, LED_TASK_PRIO, NULL, LED_TASK_CORE) != pdPASS)
+        Serial.println("[Main] Failed to create LedTask");
+    if (xTaskCreatePinnedToCore(uiTask, "UiTask", UI_TASK_STACK, NULL, UI_TASK_PRIO, NULL, UI_TASK_CORE) != pdPASS)
+        Serial.println("[Main] Failed to create UiTask");
+    if (xTaskCreatePinnedToCore(powerTask, "PowerTask", POWER_TASK_STACK, NULL, POWER_TASK_PRIO, NULL, POWER_TASK_CORE) != pdPASS)
+        Serial.println("[Main] Failed to create PowerTask");
     Usb.startTask();
     NetOta.startTaskIfEnabled();
 

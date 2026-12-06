@@ -1450,6 +1450,7 @@ static void drawBootSplash() {
 
 void UiManager::begin() {
     s_btnQueue = xQueueCreate(16, sizeof(InputEvent));
+    if (s_btnQueue == NULL) Serial.println("[UI] Failed to create button queue");
 
     s_tft.init();
     // Chế độ ngang 320x240 (đổi sang 3 nếu màn hình bị xoay ngược 180 độ)

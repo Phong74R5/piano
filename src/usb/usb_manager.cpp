@@ -67,6 +67,7 @@ static size_t s_usbLen = 0;
 
 void UsbManager::begin() {
     s_midiTxQueue = xQueueCreate(USB_MIDI_TX_QUEUE_LEN, sizeof(MidiPacket));
+    if (s_midiTxQueue == NULL) Serial.println("[USB] Failed to create MIDI TX queue");
 
 #if PIANO_HAS_TINYUSB
     USB.productName("ESP32-S3 Digital Piano");
@@ -89,10 +90,11 @@ void UsbManager::begin() {
 #else
     Serial.println("[USB] ARDUINO_USB_MODE=1 -> UART0 CLI only (TinyUSB MIDI disabled)");
 #endif
+
 }
 
 void UsbManager::startTask() {
-    xTaskCreatePinnedToCore(
+    if (xTaskCreatePinnedToCore(
         taskEntry,
         "UsbTask",
         USB_TASK_STACK,
@@ -100,7 +102,7 @@ void UsbManager::startTask() {
         USB_TASK_PRIO,
         NULL,
         USB_TASK_CORE
-    );
+    ) != pdPASS) Serial.println("[USB] Failed to create UsbTask");
 }
 
 void UsbManager::sendNoteOn(uint8_t midiNote, uint8_t velocity) {

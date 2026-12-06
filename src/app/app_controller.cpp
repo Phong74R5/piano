@@ -325,6 +325,7 @@ static void tickDemo(uint32_t nowMs) {
 
 void AppController::begin(PlayMode m, uint8_t song) {
     s_cmdQueue = xQueueCreate(32, sizeof(AppCmd));
+    if (s_cmdQueue == NULL) Serial.println("[App] Failed to create command queue");
     s_phyHeldMask = 0;
     s_midiHeldMask = 0;
 
