@@ -133,9 +133,9 @@ void service(uint32_t nowMs, bool audioIdle) {
 
     portENTER_CRITICAL(&s_mux);
     if (s_dirty) {
-        uint32_t elapsed = (uint32_t)(nowMs - s_lastChangeMs);
-        if (elapsed >= SETTINGS_SAVE_DELAY_MS &&
-            (audioIdle || elapsed >= SETTINGS_SAVE_FORCE_MS)) {
+        int32_t elapsed = (int32_t)(nowMs - s_lastChangeMs);
+        if (elapsed >= (int32_t)SETTINGS_SAVE_DELAY_MS &&
+            (audioIdle || elapsed >= (int32_t)SETTINGS_SAVE_FORCE_MS)) {
             s_dirty = false;
             shouldSave = true;
         }
