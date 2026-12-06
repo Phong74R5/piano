@@ -108,7 +108,8 @@ static void publishSnapshot() {
     portEXIT_CRITICAL(&s_mux);
 }
 
-static void resetModeState(uint32_t nowMs) {
+// autoStartDemo=false: DEMO dung o trang thai "SAN SANG", chi phat khi nguoi dung nhan SEL
+static void resetModeState(uint32_t nowMs, bool autoStartDemo = false) {
     Audio.allNotesOff();
     Usb.sendAllNotesOff();
     Leds.clearAll();
@@ -147,6 +148,7 @@ static void resetModeState(uint32_t nowMs) {
     } else if (s_workSnap.mode == PlayMode::Demo) {
         s_workSnap.total = (s_workSnap.song < SONG_COUNT) ? SONGS[s_workSnap.song].count : 0;
         s_demoNextNoteMs = nowMs + 600UL;
+        s_workSnap.paused = !autoStartDemo; // Khong tu chay khi khoi dong / doi che do / doi bai
         updateDemoPreview(0);
     }
 
@@ -174,7 +176,7 @@ static void handleCommand(const AppCmd& cmd, uint32_t nowMs) {
     case AppCmdType::TogglePause: {
         if (s_workSnap.mode == PlayMode::Demo) {
             if (s_workSnap.finished) {
-                resetModeState(nowMs);
+                resetModeState(nowMs, true); // Phat lai theo yeu cau nguoi dung
             } else if (!s_workSnap.paused) {
                 s_workSnap.paused = true;
                 if (s_demoActiveNote >= 0) {
@@ -190,7 +192,7 @@ static void handleCommand(const AppCmd& cmd, uint32_t nowMs) {
                     s_demoCursor--;
                     s_workSnap.pos = s_demoCursor;
                 }
-                s_demoNextNoteMs = nowMs;
+                s_demoNextNoteMs = s_workSnap.started ? nowMs : (nowMs + 300UL);
                 publishSnapshot();
             }
         }
