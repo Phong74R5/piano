@@ -25,6 +25,7 @@ public:
     void setVolume(uint8_t pct);
     uint8_t activeVoices() const;
     bool isRunning() const;
+    uint32_t renderBusyMicros() const;
 
 private:
     static void taskEntry(void* arg);

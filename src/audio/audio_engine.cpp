@@ -5,6 +5,7 @@
 #include <string.h>
 #include <driver/i2s.h>
 #include <esp_intr_alloc.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
@@ -64,6 +65,7 @@ static int16_t s_audioBuf[AUDIO_BLOCK_FRAMES * 2];
 
 static QueueHandle_t s_cmdQueue = NULL;
 static TaskHandle_t s_audioTask = NULL;
+static std::atomic<uint32_t> s_renderBusyUs(0);
 static std::atomic<uint8_t> s_volumePct(VOL_DEFAULT);
 static std::atomic<uint8_t> s_activeVoices(0);
 static std::atomic<bool> s_running(false);
@@ -236,7 +238,7 @@ bool AudioEngine::begin() {
 
     s_cmdQueue = xQueueCreate(AUDIO_QUEUE_LEN, sizeof(AudioCmd));
     if (s_cmdQueue == NULL) {
-        Serial.println("[Audio] Loi tao FreeRTOS command queue");
+        Serial.println("[Audio] Failed to create FreeRTOS command queue");
         return false;
     }
 
@@ -256,7 +258,7 @@ bool AudioEngine::begin() {
 
     esp_err_t err = i2s_driver_install(I2S_NUM_0, &i2sCfg, 0, NULL);
     if (err != ESP_OK) {
-        Serial.printf("[Audio] Loi i2s_driver_install: %d\n", (int)err);
+        Serial.printf("[Audio] i2s_driver_install failed: %d\n", (int)err);
         return false;
     }
 
@@ -269,13 +271,13 @@ bool AudioEngine::begin() {
 
     err = i2s_set_pin(I2S_NUM_0, &pinCfg);
     if (err != ESP_OK) {
-        Serial.printf("[Audio] Loi i2s_set_pin: %d\n", (int)err);
+        Serial.printf("[Audio] i2s_set_pin failed: %d\n", (int)err);
         return false;
     }
 
     err = i2s_zero_dma_buffer(I2S_NUM_0);
     if (err != ESP_OK) {
-        Serial.printf("[Audio] Canh bao i2s_zero_dma_buffer: %d\n", (int)err);
+        Serial.printf("[Audio] Warning: i2s_zero_dma_buffer returned %d\n", (int)err);
     }
 
     BaseType_t ok = xTaskCreatePinnedToCore(
@@ -288,7 +290,7 @@ bool AudioEngine::begin() {
         AUDIO_TASK_CORE
     );
     if (ok != pdPASS) {
-        Serial.println("[Audio] Loi tao AudioTask tren Core 0");
+        Serial.println("[Audio] Failed to create AudioTask on Core 0");
         return false;
     }
 
@@ -340,6 +342,10 @@ bool AudioEngine::isRunning() const {
     return s_running.load();
 }
 
+uint32_t AudioEngine::renderBusyMicros() const {
+    return s_renderBusyUs.load(std::memory_order_relaxed);
+}
+
 void AudioEngine::taskEntry(void* arg) {
     AudioEngine* self = static_cast<AudioEngine*>(arg);
     self->taskLoop();
@@ -352,7 +358,10 @@ void AudioEngine::taskLoop() {
             handleCommand(cmd);
         }
 
+        uint32_t renderStartUs = (uint32_t)esp_timer_get_time();
         renderBlock(s_audioBuf);
+        s_renderBusyUs.fetch_add((uint32_t)esp_timer_get_time() - renderStartUs,
+                                 std::memory_order_relaxed);
 
         size_t bytesWritten = 0;
         i2s_write(I2S_NUM_0, s_audioBuf, sizeof(s_audioBuf), &bytesWritten, portMAX_DELAY);

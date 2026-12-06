@@ -101,7 +101,7 @@ void setup() {
     digitalWrite(AMP_MUTE_PIN, LOW);
 
     Serial.begin(115200);
-    Serial.printf("\n=== PIANO DIEN ESP32-S3 (FW v%s) ===\n", FW_VERSION_STR);
+    Serial.printf("\n=== ESP32-S3 DIGITAL PIANO (FW v%s) ===\n", FW_VERSION_STR);
     Serial.printf("Flash: %u bytes | PSRAM found: %s | PSRAM size: %u bytes\n",
                   (unsigned)ESP.getFlashChipSize(),
                   psramFound() ? "YES" : "NO",
@@ -109,21 +109,32 @@ void setup() {
 
     Settings::begin();
     Power.begin();
+
+    // Bật LCD sớm để hiển thị màn hình boot (logo + thanh loading) trong lúc khởi tạo
+    Ui.begin();
+    Ui.bootProgress(15, "RTC clock...");
     Rtc.begin();
+    Ui.bootProgress(30, "Network and OTA...");
     NetOta.begin(); // Xác nhận OTA rollback health & đọc cấu hình NVS (mặc định Standby)
+    Ui.bootProgress(45, "USB MIDI...");
     Usb.begin();    // Khởi tạo Composite USB-MIDI + USB-CDC CLI trên GPIO19/20
 
+    Ui.bootProgress(60, "Audio...");
     if (!Audio.begin()) {
-        Serial.println("[Main] Canh bao: Khoi tao Audio Engine that bai");
+        Serial.println("[Main] Warning: Audio Engine initialization failed");
     }
     Audio.setVolume(Settings::volume());
 
+    Ui.bootProgress(75, "Key LEDs...");
     Leds.begin();
     Leds.setBrightness(Settings::ledBrightness());
 
-    Ui.begin();
+    Ui.bootProgress(90, "Keyboard...");
+    // DEMO không tự phát khi khởi động: AppController đặt DEMO ở trạng thái "SAN SANG"
     App.begin((PlayMode)Settings::mode(), Settings::song());
     Matrix.begin(onInputEvent);
+    Ui.bootProgress(100, "Ready");
+    vTaskDelay(pdMS_TO_TICKS(400)); // Giữ màn hình boot thoáng qua cho người dùng thấy
 
     // Khởi tạo các FreeRTOS task trên Core 1 (AudioTask đã chạy độc lập trên Core 0)
     xTaskCreatePinnedToCore(inputTask, "InputTask", INPUT_TASK_STACK, NULL, INPUT_TASK_PRIO, NULL, INPUT_TASK_CORE);
@@ -138,7 +149,7 @@ void setup() {
     }
     vTaskDelay(pdMS_TO_TICKS(AMP_UNMUTE_DELAY_MS));
     Power.setAmpEnabled(true);
-    Serial.println("[Main] He thong san sang, da bat Amp Class-D");
+    Serial.println("[Main] System ready; Class-D amplifier enabled");
 }
 
 void loop() {

@@ -9,6 +9,7 @@
 #include "core/settings.h"
 #include "core/songs.h"
 #include "usb/usb_manager.h"
+#include "ui/piano_logo.h"
 
 #include <TFT_eSPI.h>
 #include <stdio.h>
@@ -61,14 +62,53 @@ static const uint8_t MENU_VISIBLE_ROWS = 7;
 static uint8_t s_menuCursor = 1;
 static uint8_t s_menuScroll = 0;
 
-// Trạng thái Config (cuộn 6 mục, hiển thị 4 hàng cùng lúc)
-static const uint8_t CONFIG_ITEM_COUNT = 6;
+// Trạng thái Config (cuộn 7 mục, hiển thị 4 hàng cùng lúc)
+static const uint8_t CONFIG_ITEM_COUNT = 7;
 static const uint8_t CONFIG_VISIBLE_ROWS = 4;
 static uint8_t s_configCursor = 0;
 static uint8_t s_configScroll = 0;
 static bool s_configEditing = false;
 static uint8_t s_rtcEditHour = 0;
 static uint8_t s_rtcEditMin = 0;
+
+// Chỉ lấy mẫu khi màn Monitor mở; mỗi điểm là 1 giây, không cấp phát heap.
+static const uint8_t MON_SAMPLES = 40;
+static uint8_t s_monCpu[MON_SAMPLES] = {};
+static uint8_t s_monRam[MON_SAMPLES] = {};
+static uint8_t s_monCount = 0;
+static uint8_t s_monNext = 0;
+static uint8_t s_monCpuNow = 0;
+static uint8_t s_monRamNow = 0;
+static uint32_t s_monHeapUsed = 0;
+static uint32_t s_monHeapTotal = 0;
+static uint16_t s_monTaskCount = 0;
+static uint8_t s_monVoices = 0;
+static uint32_t s_monLastMs = 0;
+static uint32_t s_monLastAudioUs = 0;
+static uint32_t s_monHeapFree = 0;
+static uint32_t s_monHeapMin = 0;
+static uint32_t s_monHeapLargest = 0;
+static uint8_t s_monTaskScroll = 0;
+static const uint8_t MON_APP_TASKS = 7;
+static uint8_t s_monTaskStackPct[MON_APP_TASKS] = {};
+static uint8_t s_monTaskState[MON_APP_TASKS] = {};
+static TaskHandle_t s_monTaskHandles[MON_APP_TASKS] = {};
+
+struct MonitorTaskDef {
+    const char* name;
+    uint8_t core;
+    uint32_t stackBytes;
+};
+
+static const MonitorTaskDef MON_TASKS[MON_APP_TASKS] = {
+    {"AudioTask", (uint8_t)AUDIO_TASK_CORE, AUDIO_TASK_STACK},
+    {"InputTask", (uint8_t)INPUT_TASK_CORE, INPUT_TASK_STACK},
+    {"LedTask", (uint8_t)LED_TASK_CORE, LED_TASK_STACK},
+    {"UiTask", (uint8_t)UI_TASK_CORE, UI_TASK_STACK},
+    {"UsbTask", (uint8_t)USB_TASK_CORE, USB_TASK_STACK},
+    {"PowerTask", (uint8_t)POWER_TASK_CORE, POWER_TASK_STACK},
+    {"NetTask", (uint8_t)NET_TASK_CORE, NET_TASK_STACK}
+};
 
 // Overlay âm lượng nhanh ở màn PLAY
 static bool s_volOverlayActive = false;
@@ -79,10 +119,10 @@ static void createSpriteWithFallback(TFT_eSprite& spr, int16_t w, int16_t h, con
     if (spr.createSprite(w, h) != nullptr) {
         return;
     }
-    Serial.printf("[UI] Canh bao: %s 16-bit that bai, thu 8-bit\n", tag);
+    Serial.printf("[UI] Warning: %s 16-bit allocation failed, trying 8-bit\n", tag);
     spr.setColorDepth(8);
     if (spr.createSprite(w, h) == nullptr) {
-        Serial.printf("[UI] Loi cap phat sprite %s\n", tag);
+        Serial.printf("[UI] Failed to allocate %s sprite\n", tag);
     }
 }
 
@@ -295,7 +335,7 @@ static void drawTopBar(const AppSnapshot& app, const PowerStatus& pwr, uint8_t v
         uint16_t bg = blinkOn ? C_RED : C_RED_DARK;
         uint16_t fg = blinkOn ? C_TEXT : C_YELLOW;
         char lowBuf[24];
-        snprintf(lowBuf, sizeof(lowBuf), "PIN YEU %.1fV", pwr.batteryV);
+        snprintf(lowBuf, sizeof(lowBuf), "LOW BAT %.1fV", pwr.batteryV);
         s_topSpr.fillRoundRect(196, 2, 120, 19, 4, bg);
         s_topSpr.setTextFont(2);
         s_topSpr.setTextDatum(MC_DATUM);
@@ -371,7 +411,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
         s_bodySpr.setTextFont(2);
         s_bodySpr.setTextDatum(TC_DATUM);
         s_bodySpr.setTextColor(C_CYAN, C_BG);
-        s_bodySpr.drawString("CHOI TU DO", SCREEN_W / 2, 8);
+        s_bodySpr.drawString("FREE PLAY", SCREEN_W / 2, 8);
 
         char notesBuf[96];
         notesBuf[0] = '\0';
@@ -395,7 +435,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
             s_bodySpr.setTextFont(4);
             s_bodySpr.setTextDatum(MC_DATUM);
             s_bodySpr.setTextColor(C_MUTED, C_BG);
-            s_bodySpr.drawString("Bam phim de choi...", SCREEN_W / 2, 66);
+            s_bodySpr.drawString("Press a key...", SCREEN_W / 2, 66);
         } else {
             s_bodySpr.setFreeFont(&FreeSansBold18pt7b);
             int16_t wFree = s_bodySpr.textWidth(notesBuf);
@@ -413,7 +453,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
             identifyChord(app.heldMask, chordBuf, sizeof(chordBuf));
             if (chordBuf[0] != '\0') {
                 char line[40];
-                snprintf(line, sizeof(line), "Hop am: %s", chordBuf);
+                snprintf(line, sizeof(line), "Chord: %s", chordBuf);
                 s_bodySpr.setTextFont(4);
                 s_bodySpr.setTextDatum(MC_DATUM);
                 s_bodySpr.setTextColor(C_YELLOW, C_BG);
@@ -424,7 +464,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
         s_bodySpr.setTextFont(2);
         s_bodySpr.setTextDatum(BC_DATUM);
         s_bodySpr.setTextColor(C_MUTED, C_BG);
-        s_bodySpr.drawString("UP/DOWN: Am luong   MENU: Che do", SCREEN_W / 2, 148);
+        s_bodySpr.drawString("UP/DOWN: Volume   MENU: Modes", SCREEN_W / 2, 148);
     } else if (app.mode == PlayMode::Practice) {
         const char* title = (app.song < SONG_COUNT) ? SONGS[app.song].shortTitle : "--";
         uint16_t pct = (app.total > 0) ? (uint16_t)(((uint32_t)app.pos * 100UL) / app.total) : 0;
@@ -455,17 +495,17 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
             s_bodySpr.setTextFont(4);
             s_bodySpr.setTextDatum(MC_DATUM);
             s_bodySpr.setTextColor(C_GREEN, C_PANEL);
-            s_bodySpr.drawString("HOAN THANH!", SCREEN_W / 2, 68);
+            s_bodySpr.drawString("COMPLETED!", SCREEN_W / 2, 68);
 
             char statBuf[40];
-            snprintf(statBuf, sizeof(statBuf), "Dung: %u   Sai: %u",
+            snprintf(statBuf, sizeof(statBuf), "Correct: %u   Wrong: %u",
                      (unsigned)app.correct, (unsigned)app.wrong);
             s_bodySpr.setTextFont(2);
             s_bodySpr.setTextColor(C_TEXT, C_PANEL);
             s_bodySpr.drawString(statBuf, SCREEN_W / 2, 98);
 
             s_bodySpr.setTextColor(C_YELLOW, C_PANEL);
-            s_bodySpr.drawString("SEL: Choi lai", SCREEN_W / 2, 122);
+            s_bodySpr.drawString("SEL: Replay", SCREEN_W / 2, 122);
 
             for (uint8_t k = 0; k < NUM_PIANO_KEYS; ++k) {
                 if (app.heldMask & (1UL << k)) {
@@ -476,7 +516,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
             s_bodySpr.setTextFont(2);
             s_bodySpr.setTextDatum(TL_DATUM);
             s_bodySpr.setTextColor(C_MUTED, C_BG);
-            s_bodySpr.drawString("Bam not:", 12, 46);
+            s_bodySpr.drawString("Play note:", 12, 46);
 
             s_bodySpr.setFreeFont(&FreeSansBold24pt7b);
             s_bodySpr.setTextDatum(MC_DATUM);
@@ -488,7 +528,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
             // Danh sách 3-4 nốt kế tiếp
             s_bodySpr.setTextDatum(TL_DATUM);
             s_bodySpr.setTextColor(C_MUTED, C_BG);
-            s_bodySpr.drawString("Tiep theo:", 152, 46);
+            s_bodySpr.drawString("Next:", 152, 46);
 
             char nextBuf[40];
             nextBuf[0] = '\0';
@@ -501,7 +541,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
                 }
             }
             if (npos == 0) {
-                snprintf(nextBuf, sizeof(nextBuf), "(Het bai)");
+                snprintf(nextBuf, sizeof(nextBuf), "(End)");
             }
             s_bodySpr.setTextFont(4);
             s_bodySpr.setTextColor(C_TEXT, C_BG);
@@ -509,8 +549,8 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
 
             char okBuf[20];
             char errBuf[20];
-            snprintf(okBuf, sizeof(okBuf), "Dung: %u", (unsigned)app.correct);
-            snprintf(errBuf, sizeof(errBuf), "Sai: %u", (unsigned)app.wrong);
+            snprintf(okBuf, sizeof(okBuf), "Right: %u", (unsigned)app.correct);
+            snprintf(errBuf, sizeof(errBuf), "Wrong: %u", (unsigned)app.wrong);
 
             s_bodySpr.setTextFont(2);
             s_bodySpr.setTextColor(C_GREEN, C_BG);
@@ -520,7 +560,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
 
             s_bodySpr.setTextDatum(BC_DATUM);
             s_bodySpr.setTextColor(C_MUTED, C_BG);
-            s_bodySpr.drawString("SEL: Choi lai", SCREEN_W / 2, 148);
+            s_bodySpr.drawString("SEL: Replay", SCREEN_W / 2, 148);
 
             if (app.currentKey >= 0 && app.currentKey < NUM_PIANO_KEYS) {
                 keyColors[app.currentKey] = C_GREEN;
@@ -550,13 +590,16 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
             s_bodySpr.fillRect(12, 28, fillW, 6, C_ORANGE);
         }
 
-        const char* stStr = "DANG PHAT";
+        const char* stStr = "PLAYING";
         uint16_t stCol = C_ORANGE;
         if (app.finished) {
-            stStr = "KET THUC";
+            stStr = "FINISHED";
             stCol = C_CYAN;
+        } else if (app.paused && !app.started) {
+            stStr = "READY";
+            stCol = C_GREEN;
         } else if (app.paused) {
-            stStr = "TAM DUNG";
+            stStr = "PAUSED";
             stCol = C_YELLOW;
         }
 
@@ -573,7 +616,10 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
 
         s_bodySpr.setTextDatum(BC_DATUM);
         s_bodySpr.setTextColor(C_MUTED, C_BG);
-        s_bodySpr.drawString(app.finished ? "SEL: Phat lai" : "SEL: Tam dung / Tiep tuc",
+        const char* hint = app.finished ? "SEL: Replay"
+                         : (app.paused && !app.started) ? "SEL: Start"
+                         : "SEL: Pause / Resume";
+        s_bodySpr.drawString(hint,
                              SCREEN_W / 2, 148);
 
         for (uint8_t k = 0; k < NUM_PIANO_KEYS; ++k) {
@@ -596,7 +642,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
         s_bodySpr.drawRoundRect(50, 56, 220, 62, 8, C_CYAN);
 
         char vBuf[24];
-        snprintf(vBuf, sizeof(vBuf), "AM LUONG: %u%%", (unsigned)vol);
+        snprintf(vBuf, sizeof(vBuf), "VOLUME: %u%%", (unsigned)vol);
         s_bodySpr.setTextFont(4);
         s_bodySpr.setTextDatum(MC_DATUM);
         s_bodySpr.setTextColor(C_TEXT, C_TOPBAR);
@@ -658,7 +704,7 @@ static void drawMenuScreen(const AppSnapshot& app) {
         int16_t ry = yStart + (int16_t)row * rowH;
 
         if (idx == 0 || idx == 4) {
-            const char* hdr = (idx == 0) ? "CHE DO" : "BAI MAU";
+            const char* hdr = (idx == 0) ? "MODES" : "SONGS";
             s_bodySpr.setTextFont(2);
             s_bodySpr.setTextDatum(ML_DATUM);
             s_bodySpr.setTextColor(C_CYAN, C_BG);
@@ -704,7 +750,7 @@ static void drawMenuScreen(const AppSnapshot& app) {
     s_bodySpr.setTextFont(2);
     s_bodySpr.setTextDatum(BC_DATUM);
     s_bodySpr.setTextColor(C_MUTED, C_BG);
-    s_bodySpr.drawString("UP/DOWN: Chon   SEL: OK   MENU: Dong", SCREEN_W / 2, BODY_H - 4);
+    s_bodySpr.drawString("UP/DN: Select  SEL: OK  MENU: Close", SCREEN_W / 2, BODY_H - 4);
 
     s_bodySpr.pushSprite(0, TOPBAR_H);
 }
@@ -720,7 +766,7 @@ static void drawOtaScreen(const NetOtaStatus& ns) {
     s_bodySpr.setTextFont(4);
     s_bodySpr.setTextDatum(MC_DATUM);
     s_bodySpr.setTextColor(C_CYAN, C_PANEL);
-    s_bodySpr.drawString("CAP NHAT OTA", SCREEN_W / 2, 58);
+    s_bodySpr.drawString("OTA UPDATE", SCREEN_W / 2, 58);
 
     char pctBuf[16];
     snprintf(pctBuf, sizeof(pctBuf), "%u%%", (unsigned)ns.otaProgress);
@@ -736,9 +782,189 @@ static void drawOtaScreen(const NetOtaStatus& ns) {
     }
 
     s_bodySpr.setTextColor(C_MUTED, C_PANEL);
-    const char* msg = (ns.otaMessage[0] != '\0') ? ns.otaMessage : "Khong tat nguon...";
+    const char* msg = (ns.otaMessage[0] != '\0') ? ns.otaMessage : "Do not power off...";
     s_bodySpr.drawString(msg, SCREEN_W / 2, 160);
 
+    s_bodySpr.pushSprite(0, TOPBAR_H);
+}
+
+static void sampleMonitor(uint32_t nowMs) {
+    uint32_t busyUs = Audio.renderBusyMicros();
+    bool first = (s_monLastMs == 0);
+    uint32_t elapsedMs = (uint32_t)(nowMs - s_monLastMs);
+    if (!first && elapsedMs < 1000U) {
+        return;
+    }
+    if (!first) {
+        uint32_t elapsedBusyUs = (uint32_t)(busyUs - s_monLastAudioUs);
+        uint32_t cpu = elapsedBusyUs / (elapsedMs * 10U);
+        s_monCpuNow = (uint8_t)clampv<uint32_t>(cpu, 0U, 100U);
+    }
+    s_monLastMs = nowMs;
+    s_monLastAudioUs = busyUs;
+
+    s_monHeapTotal = ESP.getHeapSize();
+    s_monHeapFree = ESP.getFreeHeap();
+    s_monHeapMin = ESP.getMinFreeHeap();
+    s_monHeapLargest = ESP.getMaxAllocHeap();
+    s_monHeapUsed = (s_monHeapFree <= s_monHeapTotal) ? (s_monHeapTotal - s_monHeapFree) : 0;
+    s_monRamNow = s_monHeapTotal > 0
+                      ? (uint8_t)clampv<uint32_t>((s_monHeapUsed * 100U) / s_monHeapTotal, 0U, 100U)
+                      : 0;
+    s_monTaskCount = (uint16_t)uxTaskGetNumberOfTasks();
+    s_monVoices = Audio.activeVoices();
+    for (uint8_t i = 0; i < MON_APP_TASKS; ++i) {
+        if (s_monTaskHandles[i] == NULL) {
+            // Các task ứng dụng tồn tại suốt thời gian chạy; tìm handle một lần.
+            s_monTaskHandles[i] = xTaskGetHandle(MON_TASKS[i].name);
+        }
+        TaskHandle_t task = s_monTaskHandles[i];
+        if (task != NULL) {
+            uint32_t freeStack = (uint32_t)uxTaskGetStackHighWaterMark(task);
+            uint32_t usedStack = freeStack <= MON_TASKS[i].stackBytes
+                                     ? MON_TASKS[i].stackBytes - freeStack : 0;
+            s_monTaskStackPct[i] = (uint8_t)clampv<uint32_t>(
+                (usedStack * 100U) / MON_TASKS[i].stackBytes, 0U, 100U);
+            s_monTaskState[i] = (uint8_t)eTaskGetState(task);
+        } else {
+            s_monTaskStackPct[i] = 0;
+            s_monTaskState[i] = 255;
+        }
+    }
+    if (first) {
+        return;
+    }
+    s_monCpu[s_monNext] = s_monCpuNow;
+    s_monRam[s_monNext] = s_monRamNow;
+    s_monNext = (uint8_t)((s_monNext + 1U) % MON_SAMPLES);
+    if (s_monCount < MON_SAMPLES) {
+        ++s_monCount;
+    }
+}
+
+static void drawMonitorScreen() {
+    s_bodySpr.fillSprite(C_BG);
+    s_bodySpr.setTextFont(2);
+    s_bodySpr.setTextDatum(TL_DATUM);
+    s_bodySpr.setTextColor(C_CYAN, C_BG);
+    s_bodySpr.drawString("SYSTEM MONITOR", 12, 3);
+    s_bodySpr.setTextDatum(TR_DATUM);
+    s_bodySpr.setTextColor(C_MUTED, C_BG);
+    s_bodySpr.drawString("htop style", SCREEN_W - 12, 3);
+
+    const int16_t bx = 63, bw = 184;
+    s_bodySpr.setTextFont(1);
+    s_bodySpr.setTextDatum(TL_DATUM);
+    s_bodySpr.setTextColor(C_CYAN, C_BG);
+    s_bodySpr.drawString("DSP", 14, 27);
+    s_bodySpr.drawRect(bx, 25, bw, 11, C_BORDER);
+    if (s_monCpuNow > 0) {
+        s_bodySpr.fillRect(bx + 2, 27, (int16_t)s_monCpuNow * (bw - 4) / 100, 7, C_CYAN);
+    }
+    s_bodySpr.setTextColor(C_GREEN, C_BG);
+    s_bodySpr.drawString("RAM", 14, 45);
+    s_bodySpr.drawRect(bx, 43, bw, 11, C_BORDER);
+    if (s_monRamNow > 0) {
+        s_bodySpr.fillRect(bx + 2, 45, (int16_t)s_monRamNow * (bw - 4) / 100, 7, C_GREEN);
+    }
+
+    char line[64];
+    s_bodySpr.setTextFont(2);
+    s_bodySpr.setTextDatum(TR_DATUM);
+    s_bodySpr.setTextColor(C_CYAN, C_BG);
+    snprintf(line, sizeof(line), "%u%%", (unsigned)s_monCpuNow);
+    s_bodySpr.drawString(line, 302, 22);
+    s_bodySpr.setTextColor(C_GREEN, C_BG);
+    snprintf(line, sizeof(line), "%u%%", (unsigned)s_monRamNow);
+    s_bodySpr.drawString(line, 302, 40);
+
+    s_bodySpr.setTextFont(1);
+    s_bodySpr.setTextDatum(TL_DATUM);
+    s_bodySpr.setTextColor(C_MUTED, C_BG);
+    snprintf(line, sizeof(line), "Free %luK  low %luK  max %luK  tasks %u  v%u",
+             (unsigned long)(s_monHeapFree / 1024U),
+             (unsigned long)(s_monHeapMin / 1024U),
+             (unsigned long)(s_monHeapLargest / 1024U), (unsigned)s_monTaskCount,
+             (unsigned)s_monVoices);
+    s_bodySpr.drawString(line, 14, 62);
+
+    const int16_t gx = 18, gy = 78, gw = 284, gh = 35;
+    s_bodySpr.drawRect(gx, gy, gw, gh, C_BORDER);
+    s_bodySpr.drawFastHLine(gx + 1, gy + gh / 2, gw - 2, C_PANEL_HI);
+    uint8_t oldest = (uint8_t)((s_monNext + MON_SAMPLES - s_monCount) % MON_SAMPLES);
+    for (uint8_t i = 1; i < s_monCount; ++i) {
+        uint8_t a = (uint8_t)((oldest + i - 1U) % MON_SAMPLES);
+        uint8_t b = (uint8_t)((oldest + i) % MON_SAMPLES);
+        int16_t x0 = gx + 5 + (int16_t)(i - 1U) * 7;
+        int16_t x1 = gx + 5 + (int16_t)i * 7;
+        s_bodySpr.drawLine(x0, gy + gh - 3 - (int16_t)s_monCpu[a] * (gh - 6) / 100,
+                           x1, gy + gh - 3 - (int16_t)s_monCpu[b] * (gh - 6) / 100, C_CYAN);
+        s_bodySpr.drawLine(x0, gy + gh - 3 - (int16_t)s_monRam[a] * (gh - 6) / 100,
+                           x1, gy + gh - 3 - (int16_t)s_monRam[b] * (gh - 6) / 100, C_GREEN);
+    }
+    s_bodySpr.setTextFont(1);
+    s_bodySpr.setTextColor(C_CYAN, C_BG);
+    s_bodySpr.drawString("DSP", 18, 115);
+    s_bodySpr.setTextColor(C_GREEN, C_BG);
+    s_bodySpr.drawString("RAM", 48, 115);
+    s_bodySpr.setTextDatum(TR_DATUM);
+    s_bodySpr.setTextColor(C_MUTED, C_BG);
+    s_bodySpr.drawString("40s history", 302, 115);
+
+    s_bodySpr.fillRect(10, 128, SCREEN_W - 20, 13, C_PANEL_HI);
+    s_bodySpr.setTextDatum(TL_DATUM);
+    s_bodySpr.setTextColor(C_TEXT, C_PANEL_HI);
+    s_bodySpr.drawString("APP TASK", 18, 130);
+    s_bodySpr.drawString("C", 128, 130);
+    s_bodySpr.drawString("STATE", 153, 130);
+    s_bodySpr.drawString("STACK MAX", 211, 130);
+    snprintf(line, sizeof(line), "%u-%u/%u", (unsigned)(s_monTaskScroll + 1U),
+             (unsigned)(s_monTaskScroll + 4U), (unsigned)MON_APP_TASKS);
+    s_bodySpr.setTextDatum(TR_DATUM);
+    s_bodySpr.drawString(line, 300, 130);
+    s_bodySpr.setTextDatum(TL_DATUM);
+
+    for (uint8_t row = 0; row < 4; ++row) {
+        uint8_t idx = (uint8_t)(s_monTaskScroll + row);
+        if (idx >= MON_APP_TASKS) {
+            break;
+        }
+        int16_t y = 144 + (int16_t)row * 15;
+        uint16_t bg = (row & 1U) ? C_BG : C_PANEL;
+        s_bodySpr.fillRect(10, y, SCREEN_W - 20, 14, bg);
+        s_bodySpr.setTextColor(C_TEXT, bg);
+        s_bodySpr.drawString(MON_TASKS[idx].name, 18, y + 3);
+        snprintf(line, sizeof(line), "%u", (unsigned)MON_TASKS[idx].core);
+        s_bodySpr.drawString(line, 128, y + 3);
+        const char* state = "--";
+        switch ((eTaskState)s_monTaskState[idx]) {
+        case eRunning:   state = "RUN"; break;
+        case eReady:     state = "RDY"; break;
+        case eBlocked:   state = "BLK"; break;
+        case eSuspended: state = "SUS"; break;
+        default: break;
+        }
+        s_bodySpr.setTextColor(s_monTaskState[idx] == (uint8_t)eRunning ? C_GREEN : C_MUTED, bg);
+        s_bodySpr.drawString(state, 153, y + 3);
+        s_bodySpr.drawRect(211, y + 3, 53, 8, C_BORDER);
+        if (s_monTaskState[idx] != 255 && s_monTaskStackPct[idx] > 0) {
+            s_bodySpr.fillRect(213, y + 5,
+                               (int16_t)s_monTaskStackPct[idx] * 49 / 100, 4,
+                               s_monTaskStackPct[idx] >= 80 ? C_ORANGE : C_BLUE);
+        }
+        s_bodySpr.setTextDatum(TR_DATUM);
+        s_bodySpr.setTextColor(C_TEXT, bg);
+        if (s_monTaskState[idx] != 255) {
+            snprintf(line, sizeof(line), "%u%%", (unsigned)s_monTaskStackPct[idx]);
+        } else {
+            snprintf(line, sizeof(line), "--");
+        }
+        s_bodySpr.drawString(line, 300, y + 3);
+        s_bodySpr.setTextDatum(TL_DATUM);
+    }
+    s_bodySpr.setTextDatum(BC_DATUM);
+    s_bodySpr.setTextColor(C_MUTED, C_BG);
+    s_bodySpr.drawString("UP/DN: Tasks   SEL/CFG: Back", SCREEN_W / 2, BODY_H - 3);
     s_bodySpr.pushSprite(0, TOPBAR_H);
 }
 
@@ -748,14 +974,18 @@ static void drawConfigScreen(const RtcDateTime& dt) {
     s_bodySpr.setTextFont(2);
     s_bodySpr.setTextDatum(TL_DATUM);
     s_bodySpr.setTextColor(C_CYAN, C_BG);
-    s_bodySpr.drawString("CAU HINH HE THONG", 12, 4);
+    s_bodySpr.drawString("SYSTEM SETTINGS", 12, 4);
 
     // Hiển thị trạng thái phần cứng DS3231 + nhiệt độ ở góc phải
     char rtcInfo[28];
-    if (Rtc.isHardwarePresent()) {
+    if (Rtc.isHardwarePresent() && RTC_USE_DS1307) {
+        snprintf(rtcInfo, sizeof(rtcInfo), "DS1307");
+    } else if (Rtc.isHardwarePresent() && Rtc.temperatureValid()) {
         snprintf(rtcInfo, sizeof(rtcInfo), "DS3231 %.1fC", Rtc.temperatureC());
+    } else if (Rtc.isHardwarePresent()) {
+        snprintf(rtcInfo, sizeof(rtcInfo), "DS3231 TEMP ERR");
     } else {
-        snprintf(rtcInfo, sizeof(rtcInfo), "RTC NOI");
+        snprintf(rtcInfo, sizeof(rtcInfo), "INTERNAL RTC");
     }
     s_bodySpr.setTextDatum(TR_DATUM);
     s_bodySpr.setTextColor(Rtc.isHardwarePresent() ? C_GREEN : C_MUTED, C_BG);
@@ -774,12 +1004,13 @@ static void drawConfigScreen(const RtcDateTime& dt) {
     };
 
     const CfgItemView items[CONFIG_ITEM_COUNT] = {
-        {"Am luong loa",     Settings::volume(),        VOL_MIN,     VOL_MAX,     "%",    C_CYAN},
-        {"Do sang LED",      Settings::ledBrightness(), LED_BRI_MIN, LED_BRI_MAX, "%",    C_GREEN},
-        {"Do sang LCD",      Settings::lcdBrightness(), LCD_BRI_MIN, LCD_BRI_MAX, "%",    C_BLUE},
-        {"Toc do DEMO",      Settings::tempo(),         TEMPO_MIN,   TEMPO_MAX,   " BPM", C_ORANGE},
-        {"Chinh Gio (RTC)",  dispHour,                  0,           23,          " h",   C_YELLOW},
-        {"Chinh Phut (RTC)", dispMin,                   0,           59,          " m",   C_YELLOW}
+        {"Speaker volume",   Settings::volume(),        VOL_MIN,     VOL_MAX,     "%",    C_CYAN},
+        {"LED brightness",   Settings::ledBrightness(), LED_BRI_MIN, LED_BRI_MAX, "%",    C_GREEN},
+        {"LCD brightness",   Settings::lcdBrightness(), LCD_BRI_MIN, LCD_BRI_MAX, "%",    C_BLUE},
+        {"DEMO tempo",       Settings::tempo(),         TEMPO_MIN,   TEMPO_MAX,   " BPM", C_ORANGE},
+        {"Set hour (RTC)",   dispHour,                  0,           23,          " h",   C_YELLOW},
+        {"Set minute (RTC)", dispMin,                   0,           59,          " m",   C_YELLOW},
+        {"System monitor",   0,                        0,           1,           "",    C_CYAN}
     };
 
     const int16_t yStart = 24;
@@ -806,6 +1037,13 @@ static void drawConfigScreen(const RtcDateTime& dt) {
         s_bodySpr.setTextDatum(TL_DATUM);
         s_bodySpr.setTextColor(selected ? C_TEXT : C_MUTED, bg);
         s_bodySpr.drawString(items[i].name, 20, iy + 5);
+
+        if (i == 6) {
+            s_bodySpr.setTextDatum(TR_DATUM);
+            s_bodySpr.setTextColor(C_CYAN, bg);
+            s_bodySpr.drawString("SEL: Open >", SCREEN_W - 20, iy + 5);
+            continue;
+        }
 
         char valBuf[24];
         if (i >= 4) {
@@ -841,8 +1079,8 @@ static void drawConfigScreen(const RtcDateTime& dt) {
     s_bodySpr.setTextDatum(BC_DATUM);
     s_bodySpr.setTextColor(C_MUTED, C_BG);
     s_bodySpr.drawString(
-        s_configEditing ? "UP/DOWN: Tang/Giam   SEL: Luu"
-                        : "UP/DOWN: Chon   SEL: Sua   CFG: Dong",
+        s_configEditing ? "UP/DN: Change  SEL: Save"
+                        : "UP/DN: Select  SEL: Edit  CFG: Close",
         SCREEN_W / 2, BODY_H - 4);
 
     s_bodySpr.pushSprite(0, TOPBAR_H);
@@ -935,7 +1173,9 @@ static void handleButton(const InputEvent& ev, uint32_t nowMs) {
     }
 
     if (isPress && ev.id == BTN_CONFIG) {
-        if (s_screen == Screen::Config) {
+        if (s_screen == Screen::Monitor) {
+            s_screen = Screen::Config;
+        } else if (s_screen == Screen::Config) {
             s_configEditing = false;
             Settings::requestSave();
             s_screen = Screen::Play;
@@ -1009,6 +1249,17 @@ static void handleButton(const InputEvent& ev, uint32_t nowMs) {
             }
             s_navDirty = true;
         }
+    } else if (s_screen == Screen::Monitor) {
+        if (ev.id == BTN_UP && s_monTaskScroll > 0) {
+            --s_monTaskScroll;
+            s_navDirty = true;
+        } else if (ev.id == BTN_DOWN && s_monTaskScroll + 4 < MON_APP_TASKS) {
+            ++s_monTaskScroll;
+            s_navDirty = true;
+        } else if (isPress && ev.id == BTN_SEL) {
+            s_screen = Screen::Config;
+            s_navDirty = true;
+        }
     } else if (s_screen == Screen::Config) {
         if (!s_configEditing) {
             if (ev.id == BTN_UP) {
@@ -1020,6 +1271,17 @@ static void handleButton(const InputEvent& ev, uint32_t nowMs) {
                 syncConfigScroll();
                 s_navDirty = true;
             } else if (isPress && ev.id == BTN_SEL) {
+                if (s_configCursor == 6) {
+                    s_monCount = 0;
+                    s_monNext = 0;
+                    s_monCpuNow = 0;
+                    s_monRamNow = 0;
+                    s_monTaskScroll = 0;
+                    s_monLastMs = 0;
+                    s_screen = Screen::Monitor;
+                    s_navDirty = true;
+                    return;
+                }
                 if (s_configCursor == 4 || s_configCursor == 5) {
                     RtcDateTime dt;
                     Rtc.getNow(dt);
@@ -1057,6 +1319,34 @@ static void handleButton(const InputEvent& ev, uint32_t nowMs) {
     }
 }
 
+// Logo đại dương cầm: bitmap 1-bit chuyển từ ảnh gốc (ui/piano_logo.h),
+// vẽ trên thẻ trắng bo góc giống logo gốc (đàn đen, phím trắng)
+static void drawPianoLogo(int16_t cx, int16_t y0) {
+    const int16_t padX = 14, padY = 12;
+    const int16_t cw = (int16_t)PIANO_LOGO_W + padX * 2;
+    const int16_t ch = (int16_t)PIANO_LOGO_H + padY * 2;
+    const int16_t x = cx - cw / 2;
+    s_tft.fillRoundRect(x + 3, y0 + 3, cw, ch, 14, C_PANEL);      // bóng đổ
+    s_tft.fillRoundRect(x, y0, cw, ch, 14, C_KEY_WHITE);          // thẻ trắng
+    s_tft.drawRoundRect(x, y0, cw, ch, 14, C_CYAN);               // viền nhấn
+    s_tft.drawXBitmap(x + padX, y0 + padY, PIANO_LOGO_BITS,
+                      PIANO_LOGO_W, PIANO_LOGO_H, TFT_BLACK);
+}
+
+static void drawBootSplash() {
+    s_tft.fillScreen(C_BG);
+    drawPianoLogo(SCREEN_W / 2, 6);
+    s_tft.setFreeFont(&FreeSansBold12pt7b);
+    s_tft.setTextDatum(MC_DATUM);
+    s_tft.setTextColor(C_CYAN, C_BG);
+    s_tft.drawString("PIANO S3", SCREEN_W / 2, 158);
+    s_tft.setTextFont(1);
+    s_tft.setTextColor(C_MUTED, C_BG);
+    char ver[32];
+    snprintf(ver, sizeof(ver), "FW v%s", FW_VERSION_STR);
+    s_tft.drawString(ver, SCREEN_W / 2, 180);
+}
+
 } // namespace
 
 void UiManager::begin() {
@@ -1067,19 +1357,46 @@ void UiManager::begin() {
     s_tft.setRotation(1);
     s_tft.fillScreen(C_BG);
 
-    // Tạo màn hình chào khởi động trực tiếp (lần duy nhất vẽ thẳng lên s_tft)
-    s_tft.setFreeFont(&FreeSansBold24pt7b);
-    s_tft.setTextDatum(MC_DATUM);
-    s_tft.setTextColor(C_CYAN, C_BG);
-    s_tft.drawString("PIANO S3", SCREEN_W / 2, (SCREEN_H / 2) - 14);
-    s_tft.setTextFont(2);
-    s_tft.setTextColor(C_MUTED, C_BG);
-    s_tft.drawString("ESP32-S3 Digital Piano", SCREEN_W / 2, (SCREEN_H / 2) + 26);
-
-    createSpriteWithFallback(s_topSpr, SCREEN_W, TOPBAR_H, "TopBar");
-    createSpriteWithFallback(s_bodySpr, SCREEN_W, BODY_H, "Body");
-
+    drawBootSplash();
     Power.setBacklight(Settings::lcdBrightness());
+    bootProgress(5, "Starting display...");
+
+    uint32_t heapBeforeSprites = ESP.getFreeHeap();
+    createSpriteWithFallback(s_topSpr, SCREEN_W, TOPBAR_H, "TopBar");
+    // Body 8-bit RGB332: 320x216 dùng 67.5 KiB thay vì 135 KiB ở 16-bit.
+    // Các màn dùng màu phẳng; ưu tiên giữ heap cho WiFi/MQTT và OTA.
+    s_bodySpr.setColorDepth(8);
+    if (s_bodySpr.createSprite(SCREEN_W, BODY_H) == nullptr) {
+        Serial.println("[UI] Failed to allocate 8-bit Body sprite");
+    }
+    uint32_t heapAfterSprites = ESP.getFreeHeap();
+    Serial.printf("[UI] Heap sprites: before=%lu B after=%lu B used=%lu B\n",
+                  (unsigned long)heapBeforeSprites, (unsigned long)heapAfterSprites,
+                  (unsigned long)(heapBeforeSprites >= heapAfterSprites
+                                      ? heapBeforeSprites - heapAfterSprites : 0));
+}
+
+void UiManager::bootProgress(uint8_t pct, const char* msg) {
+    if (pct > 100) {
+        pct = 100;
+    }
+    const int16_t bx = 40, by = 196, bw = SCREEN_W - 80, bh = 10;
+    s_tft.drawRoundRect(bx, by, bw, bh, 4, C_BORDER);
+    int16_t fw = (int16_t)(((int32_t)(bw - 4) * pct) / 100);
+    if (fw > 0) {
+        s_tft.fillRoundRect(bx + 2, by + 2, fw, bh - 4, 2, C_CYAN);
+    }
+    if (fw < bw - 4) {
+        s_tft.fillRect(bx + 2 + fw, by + 2, (bw - 4) - fw, bh - 4, C_BG);
+    }
+
+    s_tft.fillRect(0, 210, SCREEN_W, 18, C_BG);
+    s_tft.setTextFont(2);
+    s_tft.setTextDatum(MC_DATUM);
+    s_tft.setTextColor(C_MUTED, C_BG);
+    char buf[48];
+    snprintf(buf, sizeof(buf), "%s %u%%", (msg != NULL) ? msg : "", (unsigned)pct);
+    s_tft.drawString(buf, SCREEN_W / 2, 219);
 }
 
 void UiManager::postButton(const InputEvent& ev) {
@@ -1168,6 +1485,13 @@ void UiManager::run() {
         if (s_screen == Screen::Config && !s_configEditing && clockChanged && dt.second == 0) {
             needBody = true;
         }
+        if (s_screen == Screen::Monitor && !ns.otaUpdating) {
+            uint32_t prevSampleMs = s_monLastMs;
+            sampleMonitor(now);
+            if (prevSampleMs != 0 && s_monLastMs != prevSampleMs) {
+                needBody = true;
+            }
+        }
 
         if (firstFrame || (app.version != lastAppVer) || s_navDirty) {
             needBody = true;
@@ -1191,6 +1515,8 @@ void UiManager::run() {
                 drawPlayScreen(app, now);
             } else if (s_screen == Screen::Menu) {
                 drawMenuScreen(app);
+            } else if (s_screen == Screen::Monitor) {
+                drawMonitorScreen();
             } else {
                 drawConfigScreen(dt);
             }
