@@ -28,10 +28,12 @@ void KeyMatrix::begin(InputCallback cb) {
     memset(s_sw, 0, sizeof(s_sw));
     s_keyMask.store(0);
 
-    // Hàng được kéo LOW lần lượt khi quét (vạch cathode diode 1N4148 quay về ROW)
+    // Rev 3: TTP223B -> 3.3V buffer -> NMOS. Source=ROW; COL -> diode -> drain.
+    // Inactive rows MUST be driven HIGH to turn unselected row MOSFETs off.
+    // Preload HIGH before enabling the output to avoid a transient selected row.
     for (uint8_t r = 0; r < MATRIX_ROWS; ++r) {
-        pinMode(ROW_PINS[r], OUTPUT);
         digitalWrite(ROW_PINS[r], HIGH);
+        pinMode(ROW_PINS[r], OUTPUT);
     }
 
     // Lưu ý: GPIO 39..42 là chân JTAG pad nhưng mặc định ESP32-S3 dùng USB-JTAG,
