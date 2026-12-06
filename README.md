@@ -55,7 +55,7 @@ flowchart LR
     subgraph Core1["Core 1 — I/O, LED, UI, USB, RTC & MQTT/OTA"]
         IT["InputTask (Prio 5, 1 ms)<br/>KeyMatrix + AppController"]
         LT["LedTask (Prio 3, 20 ms)<br/>WS2812B Strip"]
-        UT["UiTask (Prio 2, 20 ms)<br/>TFT_eSPI + RTC Clock + OTA UI"]
+        UT["UiTask (Prio 2, 5 ms)<br/>TFT_eSPI + RTC Clock + OTA UI"]
         UB["UsbTask (Prio 2, 2 ms)<br/>TinyUSB MIDI + CDC CLI"]
         PT["PowerTask (Prio 1, 100 ms)<br/>ADC Pin 3S + DS3231 Sync"]
         NT["NetTask (Prio 1, Standby)<br/>WiFi + NTP + MQTT + HTTP OTA"]

@@ -117,8 +117,8 @@ static const uint8_t LCD_IDLE_DIM_PCT = 5;
 static const int16_t SCREEN_W = 320;
 static const int16_t SCREEN_H = 240;
 static const int16_t TOPBAR_H = 24;
-static const uint32_t UI_FRAME_MIN_MS = 40;
-static const uint32_t UI_TASK_PERIOD_MS = 20;
+static const uint32_t UI_FRAME_MIN_MS = 33; // Mục tiêu khoảng 30 FPS khi nội dung thay đổi
+static const uint32_t UI_TASK_PERIOD_MS = 5; // Kiểm tra đủ nhanh để không bị khóa ở 25 FPS
 
 #ifdef TFT_CS
 static_assert(TFT_CS == PIN_LCD_CS && TFT_DC == PIN_LCD_DC &&
