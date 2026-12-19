@@ -1,10 +1,10 @@
 # Piano Điện Di Động 37 Phím ESP32-S3 — Rev 6
 
-Firmware Dual-Core FreeRTOS (PlatformIO / Arduino-ESP32 2.0.17) và bộ vỏ 3D (`3D_model/`) cho đàn piano điện di động **37 phím (`C3`–`C6`, MIDI `48`–`84`)** chạy trên phần cứng **PCB Rev 6 (3 board: `esp32_piano_main` 4 lớp Industrial + `keyboard_37_led` 1 lớp + `ui_buttons_5` 1 lớp)**.
+Firmware Dual-Core FreeRTOS (PlatformIO / Arduino-ESP32 2.0.17) và bộ vỏ 3D (`3D_model/`) cho đàn piano điện di động **37 phím (`C3`–`C6`, MIDI `48`–`84`)** chạy trên phần cứng **PCB Rev 6 (4 board: `esp32_piano_main` 2 lớp + `keyboard_37_left` 1 lớp + `keyboard_37_right` 1 lớp + `ui_buttons_5` 1 lớp)**.
 
-| Tổng thể 3D (Iso) | Bố trí bên trong (3 PCB + 2 loa 52mm + LCD 2.4") |
+| Tổng thể 3D (Iso) | Bố trí bên trong (4 PCB + 2 loa 52mm + LCD 2.4") |
 |---|---|
-| ![Tổng thể 3D Iso](3D_model/preview/preview_iso.png) | ![Bên trong 3 PCB + Loa + LCD](3D_model/preview/preview_internal.png) |
+| ![Tổng thể 3D Iso](3D_model/preview/preview_iso.png) | ![Bên trong 4 PCB + Loa + LCD](3D_model/preview/preview_internal.png) |
 
 ![Mặt sau 3 cổng kết nối: 3.5mm, USB-C, microSD](3D_model/preview/preview_rear.png)
 
@@ -26,7 +26,7 @@ Firmware Dual-Core FreeRTOS (PlatformIO / Arduino-ESP32 2.0.17) và bộ vỏ 3D
 ├── platformio.ini             # Cấu hình build PlatformIO (esp32s3_no_psram / esp32s3_n16r8)
 ├── partitions_piano_ota.csv   # Bảng phân vùng Dual-Bank OTA (ota_0, ota_1, SPIFFS)
 ├── 3D_model/                  # Vỏ 3D SolidCraft, STL in 3D, STEP linh kiện (xem 3D_model/README.md)
-├── docs/schematics/           # Sơ đồ nguyên lý PDF Rev 6 cho cả 3 board PCB
+├── docs/schematics/           # Sơ đồ nguyên lý PDF Rev 6 (kèm 3D view) cho cả 4 board PCB
 └── src/
     ├── main.cpp               # Khởi tạo hệ thống & các FreeRTOS task
     ├── core/                  # Cấu hình chân GPIO (config.h), NVS settings, kho bài mẫu (songs.h)
@@ -121,9 +121,10 @@ pio device monitor
 
 ## 6. Tài liệu liên quan
 
-- **Sơ đồ nguyên lý PDF (Rev 6):**
-  - [esp32_piano_main_schematic.pdf](docs/schematics/esp32_piano_main_schematic.pdf) — Mainboard 4 lớp (MCU, Power 1S, Audio, USB-C, microSD, RTC, PCF8575)
-  - [keyboard_37_led_schematic.pdf](docs/schematics/keyboard_37_led_schematic.pdf) — Board 37 phím + 37 LED `WS2812D-F5` (1 lớp)
-  - [ui_buttons_5_schematic.pdf](docs/schematics/ui_buttons_5_schematic.pdf) — Board 5 nút chức năng `12×12 mm` (1 lớp)
+- **Sơ đồ nguyên lý PDF (Rev 6 — kèm ảnh 3D PCB):**
+  - [esp32_piano_main_schematic.pdf](docs/schematics/esp32_piano_main_schematic.pdf) — Mainboard 2 lớp (MCU, Power 1S, Audio, USB-C, microSD, RTC, PCF8575)
+  - [keyboard_37_left_schematic.pdf](docs/schematics/keyboard_37_left_schematic.pdf) — Board phím mảnh trái 17 phím `C3–E4` + 17 LED `WS2812D-F5` (1 lớp `B.Cu`, DIY A4)
+  - [keyboard_37_right_schematic.pdf](docs/schematics/keyboard_37_right_schematic.pdf) — Board phím mảnh phải 20 phím `F4–C6` + 20 LED `WS2812D-F5` (1 lớp `B.Cu`, DIY A4)
+  - [ui_buttons_5_schematic.pdf](docs/schematics/ui_buttons_5_schematic.pdf) — Board 5 nút chức năng `12×12 mm` (1 lớp `B.Cu`)
 - **Vỏ 3D & hướng dẫn in 3D:** [3D_model/README.md](3D_model/README.md)
-- **File STEP 3 board PCB Rev 6 tham chiếu:** [3D_model/assets_step/](3D_model/assets_step/)
+- **File STEP 4 board PCB Rev 6 tham chiếu:** [3D_model/assets_step/](3D_model/assets_step/)
