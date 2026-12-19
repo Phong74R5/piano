@@ -2,6 +2,16 @@
 
 Thiết kế vỏ cơ khí 3D hoàn chỉnh bằng **SolidCraft**, khớp 100% với bộ **3 board PCB Rev 6** (`esp32_piano_main`, `keyboard_37_led`, `ui_buttons_5`), **2 loa 52×23 mm**, **màn hình TFT 2.4" ILI9341**, **5 nút nhấn 12×12 mm**, và **3 cổng kết nối lộ trực tiếp mặt sau** (microSD, USB-C bo tròn, giắc tai nghe 3.5mm).
 
+### Preview 3D Full Assembly
+
+| Tổng thể góc nhìn Iso | Bố trí bên trong (ẩn `TopShell`) |
+|---|---|
+| ![Tổng thể 3D Iso](preview/preview_iso.png) | ![Bên trong 3 PCB + Loa + LCD](preview/preview_internal.png) |
+
+**Mặt sau (microSD + USB-C bo tròn + giắc 3.5mm):**
+
+![Mặt sau 3 cổng kết nối](preview/preview_rear.png)
+
 ---
 
 ## 1. Cấu trúc thư mục
@@ -11,6 +21,7 @@ Thiết kế vỏ cơ khí 3D hoàn chỉnh bằng **SolidCraft**, khớp 100% v
 ├── README.md                          # Tài liệu hướng dẫn này
 ├── piano_37_full_assembly.sc          # File nguồn SolidCraft đầy đủ (vỏ + 37 phím + 3 PCB + linh kiện 3D thật)
 ├── piano_37_full_assembly.3mf         # File 3MF chỉ gồm vỏ & 37 phím (dùng kiểm tra & cắt lớp in 3D)
+├── preview/                           # Ảnh render preview 3D (Iso, bên trong, mặt sau)
 ├── print_stl/                         # Bộ file STL mới nhất (chất lượng Fine) sẵn sàng in 3D
 │   ├── piano_37_top_shell.stl         # Vỏ trên (hốc loa 53mm, lỗ LCD 50×37.8mm, 3 lỗ cổng sau)
 │   ├── piano_37_bottom_cover.stl      # Nắp đáy (4 trụ M3 gá mainboard ở giữa mặt sau)
