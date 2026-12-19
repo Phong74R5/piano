@@ -18,16 +18,16 @@ struct VoltPctPoint {
 };
 
 static const VoltPctPoint BAT_CURVE[] = {
-    {12.6f, 100},
-    {12.3f, 90},
-    {12.0f, 78},
-    {11.7f, 62},
-    {11.4f, 45},
-    {11.1f, 30},
-    {10.8f, 18},
-    {10.5f, 9},
-    {10.2f, 4},
-    {9.9f,  0}
+    {4.20f, 100},
+    {4.10f, 90},
+    {4.00f, 78},
+    {3.90f, 62},
+    {3.80f, 45},
+    {3.70f, 30},
+    {3.60f, 18},
+    {3.50f, 9},
+    {3.40f, 4},
+    {3.20f, 0}
 };
 
 static uint8_t voltageToPercent(float v) {
@@ -103,6 +103,9 @@ void PowerManager::begin() {
             Serial.println("[Power] Failed to create hardware output mutex");
         }
     }
+    pinMode(PWR_HOLD_PIN, OUTPUT);
+    digitalWrite(PWR_HOLD_PIN, HIGH);
+
     pinMode(AMP_MUTE_PIN, OUTPUT);
     digitalWrite(AMP_MUTE_PIN, LOW);
 
@@ -153,6 +156,18 @@ void PowerManager::setAmpEnabled(bool on) {
     portEXIT_CRITICAL(&s_mux);
 
     if (changed) syncHardwareOutputs();
+}
+
+void PowerManager::powerOff() {
+    Serial.println("[Power] Soft-power off requested");
+    digitalWrite(AMP_MUTE_PIN, LOW);
+    Leds.setEnabled(false);
+    writeBacklightHardware(0);
+    vTaskDelay(pdMS_TO_TICKS(150));
+    digitalWrite(PWR_HOLD_PIN, LOW);
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
 }
 
 void PowerManager::update(uint32_t nowMs) {

@@ -101,6 +101,9 @@ static void unlockI2c() {
 
 } // namespace
 
+bool RtcManager::lockBus(uint32_t timeoutMs) { return lockI2c(timeoutMs); }
+void RtcManager::unlockBus() { unlockI2c(); }
+
 bool RtcManager::probeHardware() {
     Wire.beginTransmission(RTC_I2C_ADDR);
     return (Wire.endTransmission() == 0);

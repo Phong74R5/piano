@@ -16,6 +16,7 @@ class PowerManager {
 public:
     void begin();
     void setAmpEnabled(bool on);
+    void powerOff();
     void update(uint32_t nowMs);
     bool notifyActivity();          // Trả về true nếu vừa đánh thức từ trạng thái idle
     void setBacklight(uint8_t pct); // Giá trị người dùng; chỉ áp dụng khi không idle

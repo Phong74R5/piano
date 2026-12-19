@@ -25,6 +25,10 @@ public:
     bool temperatureRaw(uint8_t& msb, uint8_t& lsb) const;
     bool temperatureValid() const;
 
+    // Shared I2C bus also serves the three keyboard expanders.
+    bool lockBus(uint32_t timeoutMs = 20);
+    void unlockBus();
+
 private:
     bool probeHardware();
     bool readHwDateTime(RtcDateTime& out, bool& osfFlag);

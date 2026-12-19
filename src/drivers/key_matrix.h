@@ -22,7 +22,7 @@ class KeyMatrix {
 public:
     void begin(InputCallback cb);
     void scan(uint32_t nowMs);
-    uint32_t keyMask() const;
+    uint64_t keyMask() const;
 };
 
 extern KeyMatrix Matrix;
