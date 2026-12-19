@@ -20,6 +20,7 @@ Firmware Dual-Core FreeRTOS (PlatformIO / Arduino-ESP32 2.0.17) và bộ vỏ 3D
 ├── platformio.ini             # Cấu hình build PlatformIO (esp32s3_no_psram / esp32s3_n16r8)
 ├── partitions_piano_ota.csv   # Bảng phân vùng Dual-Bank OTA (ota_0, ota_1, SPIFFS)
 ├── 3D_model/                  # Vỏ 3D SolidCraft, STL in 3D, STEP linh kiện (xem 3D_model/README.md)
+├── docs/schematics/           # Sơ đồ nguyên lý PDF Rev 6 cho cả 3 board PCB
 └── src/
     ├── main.cpp               # Khởi tạo hệ thống & các FreeRTOS task
     ├── core/                  # Cấu hình chân GPIO (config.h), NVS settings, kho bài mẫu (songs.h)
@@ -114,5 +115,9 @@ pio device monitor
 
 ## 6. Tài liệu liên quan
 
+- **Sơ đồ nguyên lý PDF (Rev 6):**
+  - [esp32_piano_main_schematic.pdf](docs/schematics/esp32_piano_main_schematic.pdf) — Mainboard 4 lớp (MCU, Power 1S, Audio, USB-C, microSD, RTC, PCF8575)
+  - [keyboard_37_led_schematic.pdf](docs/schematics/keyboard_37_led_schematic.pdf) — Board 37 phím + 37 LED `WS2812D-F5` (1 lớp)
+  - [ui_buttons_5_schematic.pdf](docs/schematics/ui_buttons_5_schematic.pdf) — Board 5 nút chức năng `12×12 mm` (1 lớp)
 - **Vỏ 3D & hướng dẫn in 3D:** [3D_model/README.md](3D_model/README.md)
 - **File STEP 3 board PCB Rev 6 tham chiếu:** [3D_model/assets_step/](3D_model/assets_step/)
