@@ -2,6 +2,12 @@
 
 Firmware Dual-Core FreeRTOS (PlatformIO / Arduino-ESP32 2.0.17) và bộ vỏ 3D (`3D_model/`) cho đàn piano điện di động **37 phím (`C3`–`C6`, MIDI `48`–`84`)** chạy trên phần cứng **PCB Rev 6 (3 board: `esp32_piano_main` 4 lớp Industrial + `keyboard_37_led` 1 lớp + `ui_buttons_5` 1 lớp)**.
 
+| Tổng thể 3D (Iso) | Bố trí bên trong (3 PCB + 2 loa 52mm + LCD 2.4") |
+|---|---|
+| ![Tổng thể 3D Iso](3D_model/preview/preview_iso.png) | ![Bên trong 3 PCB + Loa + LCD](3D_model/preview/preview_internal.png) |
+
+![Mặt sau 3 cổng kết nối: 3.5mm, USB-C, microSD](3D_model/preview/preview_rear.png)
+
 ### Tính năng chính
 - **Tổng hợp âm thanh Polyphonic 8 nốt thời gian thực (Core 0):** I2S DAC `PCM5102A` (`44.1 kHz`) + Amp Class-D stereo 5V `PAM8406DR` ra **2 loa 52mm 3W 4Ω** + giắc tai nghe **3.5mm (`HP_DET` auto-mute loa ngoài)**.
 - **37 phím bấm cơ + 37 LED `WS2812D-F5`:** Quét ma trận 6×7 qua I2C expander `PCF8575` (`0x20`, có ngắt `KEY_INT`), LED chiếu xuyên phím hỗ trợ chế độ **Free Play / Practice / Demo**.
