@@ -152,7 +152,7 @@ static void createSpriteWithFallback(TFT_eSprite& spr, int16_t w, int16_t h, con
 // ============================================================================
 // NHẬN DIỆN HỢP ÂM TỪ BITMASK 25 PHÍM
 // ============================================================================
-static void identifyChord(uint32_t heldMask, char* out, size_t outSz) {
+static void identifyChord(uint64_t heldMask, char* out, size_t outSz) {
     static const char* const NOTE_PC[12] = {
         "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
     };
@@ -181,7 +181,7 @@ static void identifyChord(uint32_t heldMask, char* out, size_t outSz) {
     uint16_t pcMask = 0;
     int8_t bassKey = -1;
     for (uint8_t k = 0; k < NUM_PIANO_KEYS; ++k) {
-        if (heldMask & (1UL << k)) {
+        if (heldMask & (1ULL << k)) {
             if (bassKey < 0) {
                 bassKey = (int8_t)k;
             }
@@ -228,22 +228,22 @@ static void identifyChord(uint32_t heldMask, char* out, size_t outSz) {
 }
 
 // ============================================================================
-// WIDGET BÀN PHÍM PIANO 25 PHÍM (C4..C6) DÙNG CHUNG
+// WIDGET BÀN PHÍM PIANO 37 PHÍM (C4..C7) DÙNG CHUNG
 // ============================================================================
 static void drawKeyboard(const uint16_t keyColors[NUM_PIANO_KEYS], int16_t yTop) {
     static const int8_t WHITE_MAP[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
     static const int8_t BLACK_AFTER[12] = {-1, 0, -1, 1, -1, -1, 3, -1, 4, -1, 5, -1};
 
     const int16_t x0 = 2;
-    const int16_t whiteW = 21;
+    const int16_t whiteW = 14; // 22 white keys fit the 320-pixel display
     const int16_t whiteH = 60;
-    const int16_t blackW = 13;
+    const int16_t blackW = 8;
     const int16_t blackH = 36;
 
     s_bodySpr.setTextFont(1);
     s_bodySpr.setTextDatum(BC_DATUM);
 
-    // Vẽ 15 phím trắng trước
+    // Vẽ 22 phím trắng trước
     for (uint8_t k = 0; k < NUM_PIANO_KEYS; ++k) {
         uint8_t oct = (uint8_t)(k / 12U);
         uint8_t semi = (uint8_t)(k % 12U);
@@ -266,7 +266,7 @@ static void drawKeyboard(const uint16_t keyColors[NUM_PIANO_KEYS], int16_t yTop)
         }
     }
 
-    // Vẽ 10 phím đen đè lên trên
+    // Vẽ 15 phím đen đè lên trên
     for (uint8_t k = 0; k < NUM_PIANO_KEYS; ++k) {
         uint8_t oct = (uint8_t)(k / 12U);
         uint8_t semi = (uint8_t)(k % 12U);
@@ -460,7 +460,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
 
         uint8_t heldCount = 0;
         for (uint8_t k = 0; k < NUM_PIANO_KEYS; ++k) {
-            if (app.heldMask & (1UL << k)) {
+            if (app.heldMask & (1ULL << k)) {
                 keyColors[k] = C_BLUE;
                 ++heldCount;
             }
@@ -475,7 +475,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
             char notesBuf[32] = {};
             size_t pos = 0;
             for (uint8_t k = 0; k < NUM_PIANO_KEYS; ++k) {
-                if (app.heldMask & (1UL << k)) {
+                if (app.heldMask & (1ULL << k)) {
                     int n = snprintf(notesBuf + pos, sizeof(notesBuf) - pos, "%s%s",
                                      (pos > 0) ? " - " : "", keyName(k));
                     if (n > 0) pos += (size_t)n;
@@ -504,12 +504,12 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
                 s_bodySpr.drawString(line, SCREEN_W / 2, 104);
             }
         } else {
-            // Tối đa 25 nốt: chia 9 nốt mỗi dòng để không cắt mất các nốt cao.
-            char lines[3][40] = {};
-            size_t pos[3] = {};
+            // Tối đa 37 nốt: chia 9 nốt mỗi dòng.
+            char lines[5][40] = {};
+            size_t pos[5] = {};
             uint8_t noteIdx = 0;
             for (uint8_t k = 0; k < NUM_PIANO_KEYS; ++k) {
-                if ((app.heldMask & (1UL << k)) == 0) continue;
+                if ((app.heldMask & (1ULL << k)) == 0) continue;
                 uint8_t row = noteIdx / 9U;
                 int n = snprintf(lines[row] + pos[row], sizeof(lines[row]) - pos[row],
                                  "%s%s", pos[row] ? " " : "", keyName(k));
@@ -519,9 +519,9 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
             s_bodySpr.setTextFont(2);
             s_bodySpr.setTextDatum(MC_DATUM);
             s_bodySpr.setTextColor(C_TEXT, C_BG);
-            for (uint8_t row = 0; row < 3; ++row) {
+            for (uint8_t row = 0; row < 5; ++row) {
                 if (pos[row] > 0) {
-                    s_bodySpr.drawString(lines[row], SCREEN_W / 2, 58 + (int16_t)row * 26);
+                    s_bodySpr.drawString(lines[row], SCREEN_W / 2, 48 + (int16_t)row * 19);
                 }
             }
         }
@@ -573,7 +573,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
             s_bodySpr.drawString("SEL: Replay", SCREEN_W / 2, 122);
 
             for (uint8_t k = 0; k < NUM_PIANO_KEYS; ++k) {
-                if (app.heldMask & (1UL << k)) {
+                if (app.heldMask & (1ULL << k)) {
                     keyColors[k] = C_BLUE;
                 }
             }
@@ -688,7 +688,7 @@ static void drawPlayScreen(const AppSnapshot& app, uint32_t nowMs) {
                              SCREEN_W / 2, 148);
 
         for (uint8_t k = 0; k < NUM_PIANO_KEYS; ++k) {
-            if (app.heldMask & (1UL << k)) {
+            if (app.heldMask & (1ULL << k)) {
                 keyColors[k] = C_BLUE;
             }
         }

@@ -10,7 +10,8 @@
 enum : uint8_t {
     N_C4 = 0, N_CS4, N_D4, N_DS4, N_E4, N_F4, N_FS4, N_G4, N_GS4, N_A4, N_AS4, N_B4,
     N_C5,     N_CS5, N_D5, N_DS5, N_E5, N_F5, N_FS5, N_G5, N_GS5, N_A5, N_AS5, N_B5,
-    N_C6,
+    N_C6, N_CS6, N_D6, N_DS6, N_E6, N_F6, N_FS6, N_G6, N_GS6, N_A6, N_AS6, N_B6,
+    N_C7,
     N_REST = 0xFF
 };
 
@@ -45,7 +46,7 @@ inline const char* keyName(uint8_t k) {
     static const char* const NAMES[NUM_PIANO_KEYS] = {
         "C4", "C#4", "D4", "D#4", "E4", "F4", "F#4", "G4", "G#4", "A4", "A#4", "B4",
         "C5", "C#5", "D5", "D#5", "E5", "F5", "F#5", "G5", "G#5", "A5", "A#5", "B5",
-        "C6"
+        "C6", "C#6", "D6", "D#6", "E6", "F6", "F#6", "G6", "G#6", "A6", "A#6", "B6", "C7"
     };
     return (k < NUM_PIANO_KEYS) ? NAMES[k] : "--";
 }

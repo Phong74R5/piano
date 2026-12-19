@@ -22,9 +22,9 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static AppSnapshot s_workSnap;
 static AppSnapshot s_sharedSnap;
 
-static uint32_t s_phyHeldMask = 0;
-static uint32_t s_midiHeldMask = 0;
-static uint32_t s_practiceSoundingMask = 0;
+static uint64_t s_phyHeldMask = 0;
+static uint64_t s_midiHeldMask = 0;
+static uint64_t s_practiceSoundingMask = 0;
 static uint16_t s_practiceCursor = 0;
 
 static int8_t s_demoActiveNote = -1;
@@ -217,7 +217,7 @@ static void handleCommand(const AppCmd& cmd, uint32_t nowMs) {
             uint8_t vel = (cmd.vel > 0) ? cmd.vel : KEY_VELOCITY;
             Audio.noteOn(cmd.arg, vel);
             Leds.keyHeld(cmd.arg, COLOR_FREE);
-            s_midiHeldMask |= (1UL << cmd.arg);
+            s_midiHeldMask |= (1ULL << cmd.arg);
             s_workSnap.heldMask = s_phyHeldMask | s_midiHeldMask;
             publishSnapshot();
         }
@@ -227,7 +227,7 @@ static void handleCommand(const AppCmd& cmd, uint32_t nowMs) {
         if (cmd.arg < NUM_PIANO_KEYS) {
             Audio.noteOff(cmd.arg);
             Leds.keyReleased(cmd.arg, 350);
-            s_midiHeldMask &= ~(1UL << cmd.arg);
+            s_midiHeldMask &= ~(1ULL << cmd.arg);
             s_workSnap.heldMask = s_phyHeldMask | s_midiHeldMask;
             publishSnapshot();
         }
@@ -358,9 +358,9 @@ void AppController::onInput(const InputEvent& ev) {
     }
 
     if (down) {
-        s_phyHeldMask |= (1UL << k);
+        s_phyHeldMask |= (1ULL << k);
     } else {
-        s_phyHeldMask &= ~(1UL << k);
+        s_phyHeldMask &= ~(1ULL << k);
     }
     s_workSnap.heldMask = s_phyHeldMask | s_midiHeldMask;
 
@@ -383,10 +383,10 @@ void AppController::onInput(const InputEvent& ev) {
             if (down) {
                 Audio.noteOn(k, KEY_VELOCITY);
                 Usb.sendNoteOn((uint8_t)(MIDI_NOTE_BASE + k), KEY_VELOCITY);
-                s_practiceSoundingMask |= (1UL << k);
+                s_practiceSoundingMask |= (1ULL << k);
                 Leds.keyHeld(k, COLOR_FREE);
-            } else if (s_practiceSoundingMask & (1UL << k)) {
-                s_practiceSoundingMask &= ~(1UL << k);
+            } else if (s_practiceSoundingMask & (1ULL << k)) {
+                s_practiceSoundingMask &= ~(1ULL << k);
                 Audio.noteOff(k);
                 Usb.sendNoteOff((uint8_t)(MIDI_NOTE_BASE + k));
                 Leds.keyReleased(k, 450);
@@ -395,7 +395,7 @@ void AppController::onInput(const InputEvent& ev) {
             if ((int8_t)k == s_workSnap.currentKey) {
                 Audio.noteOn(k, KEY_VELOCITY);
                 Usb.sendNoteOn((uint8_t)(MIDI_NOTE_BASE + k), KEY_VELOCITY);
-                s_practiceSoundingMask |= (1UL << k);
+                s_practiceSoundingMask |= (1ULL << k);
                 Leds.keyHeld(k, COLOR_CORRECT);
                 s_workSnap.correct++;
                 s_workSnap.pos++;
@@ -417,8 +417,8 @@ void AppController::onInput(const InputEvent& ev) {
                 Leds.flash(k, COLOR_WRONG, 2, 150);
             }
         } else {
-            if (s_practiceSoundingMask & (1UL << k)) {
-                s_practiceSoundingMask &= ~(1UL << k);
+            if (s_practiceSoundingMask & (1ULL << k)) {
+                s_practiceSoundingMask &= ~(1ULL << k);
                 Audio.noteOff(k);
                 Usb.sendNoteOff((uint8_t)(MIDI_NOTE_BASE + k));
                 Leds.keyReleased(k, 250);

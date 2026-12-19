@@ -8,8 +8,10 @@
 #include "drivers/key_matrix.h"
 #include "drivers/led_controller.h"
 #include "network/net_ota_manager.h"
+#include "network/ble_provisioning.h"
 #include "drivers/power_manager.h"
 #include "drivers/rtc_manager.h"
+#include "storage/sd_storage.h"
 #include "core/settings.h"
 #include "ui/ui_manager.h"
 #include "usb/usb_manager.h"
@@ -96,7 +98,9 @@ static void uiTask(void* arg) {
 } // namespace
 
 void setup() {
-    // Giữ tắt tiếng Amp Class-D ngay dòng đầu tiên để chống tiếng "pop" khi cấp nguồn
+    // Giữ nguồn soft-power latch HIGH và tắt tiếng Amp Class-D ngay dòng đầu tiên
+    pinMode(PWR_HOLD_PIN, OUTPUT);
+    digitalWrite(PWR_HOLD_PIN, HIGH);
     pinMode(AMP_MUTE_PIN, OUTPUT);
     digitalWrite(AMP_MUTE_PIN, LOW);
 
@@ -114,8 +118,10 @@ void setup() {
     Ui.begin();
     Ui.bootProgress(15, "RTC clock...");
     Rtc.begin();
+    SdCard.begin();
     Ui.bootProgress(30, "Network and OTA...");
     NetOta.begin(); // Xác nhận OTA rollback health & đọc cấu hình NVS (mặc định Standby)
+    BleProvision.beginIfNeeded();
     Ui.bootProgress(45, "USB MIDI...");
     Usb.begin();    // Khởi tạo Composite USB-MIDI + USB-CDC CLI trên GPIO19/20
 

@@ -29,7 +29,7 @@ struct AppSnapshot {
     uint32_t version;
     PlayMode mode;
     uint8_t song;
-    uint32_t heldMask;
+    uint64_t heldMask;
     uint16_t pos;
     uint16_t total;
     int8_t currentKey;
