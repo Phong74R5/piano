@@ -39,8 +39,11 @@ Thiết kế vỏ cơ khí 3D hoàn chỉnh bằng **SolidCraft**, khớp 100% v
     ├── Speaker.step                   # Củ loa tròn 3W 4Ω (Ø52.65 × 21.7 mm)
     ├── TFT LCD 2.4 inch ILI9341 touch.step  # Module màn hình LCD 2.4" ILI9341
     ├── bouton_12x12mm.step            # Nút nhấn 12×12 mm kèm mũ chụp Capuchon
-    ├── TypC_port.step                 # Cổng USB-C 16P
-    └── MicroSD_Socket.step            # Khe cắm thẻ nhớ microSD push-push
+    ├── piano_37_top_shell.step        # Vỏ trên chuyển từ STL, solid STEP có màu
+    ├── piano_37_bottom_cover.step     # Nắp đáy chuyển từ STL, solid STEP có màu
+    ├── piano_37_white_keys.step       # 22 phím trắng chuyển từ STL, có màu
+    ├── piano_37_black_keys.step       # 15 phím đen chuyển từ STL, có màu
+    └── piano_37_pivot_rod.step        # Trục xoay chuyển từ STL, có màu
 ```
 
 ---
@@ -70,7 +73,7 @@ Cả 3 cổng được hàn trực tiếp trên cạnh sau (`Y = 0`) của `esp3
 - **2 Loa stereo 3W 4Ω (`52 × 23 mm`, thực tế `Ø52.65 × 21.7 mm`):** tâm tại **`(±185.0, +60.0)`**, hốc vành loa `spk_d = 53.0 mm`, 4 trụ ốc mỗi bên cách tâm `±22.0 mm`. Cách mainboard `> 110 mm` và tách khỏi giắc `J_COL1`/`J_LED_IN1` của board phím `8.8 mm`.
 - **Màn hình TFT 2.4" ILI9341:** 4 trụ bắt ốc `LCDBoss` tại `(-60.0 ± 35.5, +48.0 ± 18.25)`, cao độ đáy trụ `lcd_z = 29.2 mm`; cửa sổ màn hình `50.0 × 37.8 mm` căn đúng tâm vùng hiển thị **`(-55.16, +48.01)`**.
 - **5 nút nhấn 12×12 mm (`UI_Btn1..5`):** hàng ngang tại `X = 20, 38, 56, 74, 92 mm`, `Y = +48.0 mm`, lỗ mặt vỏ `Ø12.8 mm`.
-
+- **Gờ giữ mũ nút:** 5 vòng ngoài `Ø16.6 mm`, lỗ trong `Ø12.2 mm`, cao từ `Z = 35.0` đến `37.2 mm`. Lỗ nhỏ hơn mép mũ `12.8 mm` để giữ mũ nhưng rộng hơn phần bấm khoảng `11.5 mm`. Biểu tượng nổi cao `0.4 mm`: bánh răng phía trước và nguồn phía sau nút đầu, tiếp theo là lên, xuống, menu và chọn.
 ---
 
 ## 3. Hướng dẫn In 3D & Lắp ráp
