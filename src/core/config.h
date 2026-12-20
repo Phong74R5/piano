@@ -44,7 +44,7 @@ static const uint8_t COL_PINS[MATRIX_COLS] = {8, 9, 10, 11, 12, 13, 14};
 static const uint8_t NUM_PIANO_KEYS = 37; // C3..C6
 static const uint8_t MIDI_NOTE_BASE = 48; // C3
 
-static const int BTN_CONFIG_PIN = 15; // Active-LOW direct input + soft-power latch sense
+static const int BTN_CONFIG_PIN = 2; // Active-LOW direct input + soft-power latch sense (rev6/main_v2 swap)
 static const int KEY_INT_PIN = 48;    // PCF8575 INT# (active-LOW, open-drain)
 static const uint32_t BTN_POWEROFF_HOLD_MS = 2000;
 
@@ -139,7 +139,7 @@ static_assert(TFT_CS == PIN_LCD_CS && TFT_DC == PIN_LCD_DC &&
 // ============================================================================
 static const int PWR_HOLD_PIN = 42;
 static const int BAT_ADC_PIN = 1;
-static const int ADAPTER_DETECT_PIN = 2;
+static const int ADAPTER_DETECT_PIN = 15; // (rev6/main_v2 swap)
 static const float BAT_DIVIDER_RATIO = 2.0f;    // Cầu phân áp 100k / 100k (AO3401A high-side switch)
 static const float BAT_CAL_FACTOR = 1.0f;       // Hệ số hiệu chỉnh thực tế bằng đồng hồ VOM
 static const float BAT_LOW_V = 3.40f;
