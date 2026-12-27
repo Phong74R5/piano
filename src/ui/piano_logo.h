@@ -1,9 +1,15 @@
 #pragma once
 #include <stdint.h>
 
-// Logo dai duong cam 1-bit (XBM, LSB-first), tao tu anh goc bang scratch/mklogo.py
-static const uint16_t PIANO_LOGO_W = 144;
-static const uint16_t PIANO_LOGO_H = 110;
+// ============================================================================
+// BITMAP LOGO ĐẠI DƯƠNG CẦM 1-BIT (ĐỊNH DẠNG XBM, THỨ TỰ BIT LSB-FIRST)
+// - Lưu trực tiếp trong Flash (PROGMEM) để không chiếm RAM tĩnh (~1.98 KiB).
+// - Dùng chung cho màn hình khởi động (nền sáng, nét đen) và màn hình Sleep
+//   (nền đen thuần, nét bạc sáng không gây chói ban đêm).
+// - Bit 1 biểu diễn hình bóng cây đàn, bit 0 là nền trong suốt.
+// ============================================================================
+static const uint16_t PIANO_LOGO_W = 144; // Chiều rộng bitmap (pixel, 18 byte/hàng)
+static const uint16_t PIANO_LOGO_H = 110; // Chiều cao bitmap (pixel)
 static const uint8_t PIANO_LOGO_BITS[] PROGMEM = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0xFC, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0xC0, 0xFF, 0xFF, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
