@@ -11,7 +11,7 @@ Firmware Dual-Core FreeRTOS (PlatformIO / Arduino-ESP32 2.0.17) và bộ vỏ 3D
 ### Tính năng chính
 - **Tổng hợp âm thanh Polyphonic 8 nốt thời gian thực (Core 0):** I2S DAC `PCM5102A` (`44.1 kHz`) + Amp Class-D stereo 5V `PAM8406DR` ra **2 loa 52mm 3W 4Ω** + giắc tai nghe **3.5mm (`HP_DET` auto-mute loa ngoài)**.
 - **37 phím bấm cơ + 37 LED `WS2812D-F5`:** Quét ma trận 6×7 qua I2C expander `PCF8575` (`0x20`, có ngắt `KEY_INT`), LED chiếu xuyên phím hỗ trợ chế độ **Free Play / Practice / Demo**.
-- **5 nút điều khiển UI (`12×12 mm`):** `MENU`, `UP`, `DOWN`, `SEL` (trên hàng `ROW_5` ma trận) + nút **`CONFIG / PWR` (`GPIO15`)** kiêm bật/tắt nguồn mềm 0µA (`Soft-Power Latch`, giữ 2s để tắt nguồn).
+- **5 nút điều khiển UI (`12×12 mm`):** `MENU`, `UP`, `DOWN`, `SEL` (trên hàng `ROW_5` ma trận) + nút **`CONFIG / PWR` (`GPIO2`)** kiêm bật/tắt nguồn mềm 0µA (`Soft-Power Latch`, giữ 2s để tắt nguồn).
 - **Màn hình TFT LCD 2.4" `ILI9341` (320×240, HSPI write-only):** Giao diện TopBar, màn hình chơi đàn, menu bài hát, cài đặt, và System Monitor (htop).
 - **Lưu trữ `microSD` (FSPI riêng) & Đồng hồ `DS1307Z+` RTC:** Đọc/lưu bài hát từ thẻ nhớ microSD gắn trực tiếp mặt sau; giữ giờ thực bằng pin `CR1220`.
 - **Nguồn Pin 1S Li-ion (3.2V–4.2V) + USB-C 5V:** Sạc `TP4056`, bảo vệ pin `DW01A + 2× AO3400A`, mạch khóa nguồn 0µA, boost `MT3608` lên `5.1V/2A`, 2 LDO `AMS1117-3.3` tách riêng MCU và Audio (qua ferrite bead `600R@100MHz`).
@@ -72,7 +72,7 @@ flowchart LR
 | Khối chức năng | Tín hiệu | GPIO | Ghi chú phần cứng Rev 6 |
 |---|---|---:|---|
 | **microSD (FSPI)** | `SD_CS` / `MOSI` / `SCLK` / `MISO` | `4, 5, 6, 7` | Bus SPI riêng, pull-up `10 kΩ` lên `V_3V3`, khe cắm lộ mặt sau |
-| **Nút Nguồn / Config** | `BTN_CONFIG_IN` | `15` | Active-LOW, kết hợp diode cách ly vào mạch khóa nguồn mềm |
+| **Nút Nguồn / Config** | `BTN_CONFIG_IN` | `2` | Active-LOW, kết hợp diode cách ly vào mạch khóa nguồn mềm |
 | **LED phím (`WS2812D-F5`)** | `LED_DIN_3V3` | `16` | Qua IC dịch mức `74AHCT1G125` + trở `330 Ω` ra 37 LED 5V |
 | **Native USB Type-C** | `USB_D-` / `USB_D+` | `19, 20` | Cặp vi sai 90Ω + `USBLC6-2SC6` + `22 Ω` (USB-MIDI + USB-CDC + DFU) |
 | **LCD `ILI9341` (HSPI)** | `CS` / `RST` / `DC` / `MOSI` / `SCLK` | `9, 10, 11, 12, 13` | Write-only (`MISO = -1`), 40 MHz |
@@ -82,12 +82,12 @@ flowchart LR
 | **Âm thanh I2S (`PCM5102A`)** | `BCLK` / `DIN` / `LRC` | `38, 39, 40` | Trở nối tiếp `33 Ω`, cấp nguồn `V_3V3_AUD` cách ly |
 | **Tắt tiếng Amp (`PAM8406DR`)** | `AMP_MUTE` | `41` | `HIGH` = bật loa, `LOW` = mute (chống bụp loa; `HP_DET` kéo mute tự động khi cắm tai nghe) |
 | **Giữ nguồn mềm 0µA** | `PWR_HOLD` | `42` | `HIGH` = giữ nguồn hệ thống sau khi nhả nút nguồn |
-| **Đo Pin 1S & USB 5V** | `BAT_ADC` / `USB_5V_DET` | `1, 2` | Cầu phân áp `100k/100k` (`×2.0`, ngắt rò qua `AO3401A`) + Zener `3.3V` |
+| **Đo Pin 1S & USB 5V** | `BAT_ADC` / `USB_5V_DET` | `1, 15` | Cầu phân áp `100k/100k` (`×2.0`, ngắt rò qua `AO3401A`) + Zener `3.3V` |
 | **UART0 Debug** | `TXD0` / `RXD0` | `43, 44` | Header `J_UART1` 4 chân (`3V3, TX, RX, GND`) |
 
 - **Ma trận `PCF8575` (`0x20`):** `P00..P05 = ROW_0..ROW_5`, `P10..P16 = COL_0..COL_6`.
   - 37 phím đàn (`C3..C6`): `row = k / 7`, `col = k % 7`.
-  - 4 nút UI trên `ROW_5`: `COL_2 = MENU`, `COL_3 = UP`, `COL_4 = DOWN`, `COL_5 = SEL` (nút thứ 5 `CONFIG/PWR` nối trực tiếp `GPIO15`).
+  - 4 nút UI trên `ROW_5`: `COL_2 = MENU`, `COL_3 = UP`, `COL_4 = DOWN`, `COL_5 = SEL` (nút thứ 5 `CONFIG/PWR` nối trực tiếp `GPIO2`).
 - **Chân Strapping / Reserved:** `GPIO 35–37` (Octal PSRAM, để NC), `GPIO 0` (nút `SW_BOOT1`), `GPIO 45 & 46` (có trở pull-down `10 kΩ` cố định + test point `TP_IO45`/`TP_IO46`).
 
 ---
@@ -112,9 +112,9 @@ pio device monitor
   - Nhận `NoteOn`/`NoteOff`/`CC 7 (Volume)`/`CC 123 (All Notes Off)` từ máy tính để phát ra loa, sáng 37 LED phím và hiển thị trên LCD.
 - **Lệnh CLI (USB-CDC hoặc UART0 115200 bps):**
   - `HELP`, `STATUS`, `TIME YYYY-MM-DD HH:MM:SS`
-  - `WIFI <ssid> <password>`, `MQTT <uri>`, `NET ON` / `NET OFF`, `OTA <firmware_url>`
+  - `WIFI "<ssid>" <password>`, `PROV [ON|OFF]`, `BLE [ON|OFF]`, `MQTT <uri>`, `NET ON` / `NET OFF`, `OTA <firmware_url>`
 - **Mạng & Dual-Bank OTA (`partitions_piano_ota.csv`):**
-  - Mặc định `NET_DEFAULT_ENABLED = 0` (tắt RF để tiết kiệm pin 1S và giữ sạch nền âm thanh). Có thể cấu hình Wi-Fi qua **BLE Provisioning** hoặc lệnh CLI.
+  - Mặc định `NET_DEFAULT_ENABLED = 0` (tắt RF để tiết kiệm pin 1S và giữ sạch nền âm thanh). Có thể đổi Wi-Fi trực tiếp trên đàn qua **Settings → `Change WiFi`** (tự bật `WiFiProv` và hiện **mã QR + `PROV_XXXXXX` / `PoP`** để quét bằng app *ESP BLE Provisioning*) hoặc lệnh CLI `PROV ON` / `WIFI`. `WiFiProv` (Bluedroid) và `BLE-MIDI` (NimBLE) tự động chuyển đổi luân phiên, giải phóng sạch BT controller sau khi xong.
   - Hỗ trợ đồng bộ giờ NTP → `DS1307Z+`, điều khiển qua MQTT (`piano_s3/<chip_id>/cmd`), và cập nhật OTA an toàn (tự kiểm tra pin `>= 20%`, tắt tiếng `AMP_MUTE = LOW` trước khi ghi flash, tự rollback nếu boot lỗi).
 
 ---
